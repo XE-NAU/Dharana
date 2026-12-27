@@ -358,7 +358,7 @@ class EditorsTest(unittest.TestCase):
         for kind, name in (("txt", "Notes"), ("xlsx", "Budget"), ("png", "Sketch"), ("pdf", "Form")):
             node, _ = self.file_node(kind, name)
             kinds[kind] = self.client.get(f"/api/notebooks/{self.notebook}/canvas", params={"parent": node}).json()["board"]
-        self.assertEqual(kinds, {"txt": "text", "xlsx": "sheet", "png": "paint", "pdf": "file"})
+        self.assertEqual(kinds, {"txt": "text", "xlsx": "sheet", "png": "paint", "pdf": "pdf"})
 
     def test_exports_go_to_downloads_without_replacing_anything(self):
         downloads = self.folder / "Downloads"

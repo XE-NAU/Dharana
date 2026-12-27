@@ -73,8 +73,8 @@ Click "Add bullet", type, and press Enter for a plain step. Pointing at "Add bul
 | Whiteboard | A page where double-click writes text and the Draw tool draws |
 | Drawing | A painting page inside Dharana (a real `.png` picture) |
 | Excel sheet | A spreadsheet inside Dharana (a real `.xlsx` file) |
-| PDF | A new blank one-page `.pdf`, opened in your PDF program |
-| File from this computer | Any file you choose. Text, Excel and PNG files open inside Dharana, the rest in their own program |
+| PDF | A new blank one-page `.pdf`, shown inside Dharana |
+| File from this computer | Any file you choose. Text, Excel, PNG and PDF files open inside Dharana, the rest in their own program |
 
 Type a name before choosing the kind to use it for the new bullet. Dropping files onto a node adds them as bullets too. A plain step is renamed on double-click. Right-click any bullet for its menu, which includes "Open in another program".
 
@@ -95,6 +95,10 @@ A basic grid. Type into a cell and press Enter or Tab. Arrow keys move, Delete c
 A cell starting with `=` is a formula: `+ - * /`, brackets, other cells such as `B2`, and `SUM`, `AVERAGE`, `MIN`, `MAX` and `COUNT` over a range such as `=SUM(B2:B9)`.
 
 A sheet shows up to 500 rows and 52 columns. Formatting, charts and other formulas in a file made elsewhere are not shown, and charts or pictures in it can be lost when it is saved here.
+
+### PDF
+
+A PDF opens inside Dharana, with the viewer's own buttons for pages, zoom, search and printing. No other program is needed. This goes for a PDF bullet and for a PDF dropped on a board. "Open in another program" is still there for filling in or editing one. On a phone, and in a shared space opened in a web browser, a PDF is downloaded instead.
 
 ### Drawing
 
@@ -264,7 +268,7 @@ To install it, copy the APK to the phone, open it, and allow installing from tha
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
-  - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
+  - `text.js`, `sheet.js`, `paint.js` and `reader.js` (PDF) are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
   - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
   - `settings.js`, `themes.js` and `theme-first.js` are Settings and the three themes, and `picker.js` is the "Edit colour" popup.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.

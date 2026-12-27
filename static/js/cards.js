@@ -3,7 +3,7 @@ import { icon, iconFor } from './icons.js';
 import { asUrl, formatSize, formatTime, hostName, shortUrl, thumbUrl } from './links.js';
 import { el } from './ui.js';
 
-const EDITORS = { '.txt': 'text', '.xlsx': 'sheet', '.png': 'paint' };
+const EDITORS = { '.txt': 'text', '.xlsx': 'sheet', '.png': 'paint', '.pdf': 'pdf' };
 const COLOUR = /^#[0-9a-f]{6}$/i;
 
 // What opens for a node: a board of its type, or the editor for the kind of file it holds.

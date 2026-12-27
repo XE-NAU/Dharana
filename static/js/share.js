@@ -21,7 +21,7 @@ const POINTS_AT_ONCE = 2000;
 const BAD_TOKEN = 4401;
 const GONE = 4410;
 const EDITORS = { text, sheet, paint };
-const OUTSIDE_BUTTONS = ['writer-notepad', 'sheet-outside', 'paint-outside'];
+const OUTSIDE_BUTTONS = ['writer-notepad', 'sheet-outside', 'paint-outside', 'reader-outside'];
 const MARKS = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting' };
 
 const sidebar = document.getElementById('sidebar');

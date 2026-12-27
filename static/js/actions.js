@@ -362,7 +362,7 @@ export function stepMenu(parentId, stepId) {
   const step = findStep(parentId, stepId);
   if (!step) return [];
   const entries = [];
-  const inApp = ['text', 'sheet', 'paint'].includes(step.type);
+  const inApp = ['text', 'sheet', 'paint', 'pdf'].includes(step.type);
   // A file in a shared space cannot be opened in a program on this PC, so it is downloaded instead.
   const shared = isShared(step.id);
   const outside = shared ? 'Download' : 'Open file';
@@ -381,7 +381,7 @@ export function itemMenu(item) {
   const type = item.kind === 'node' ? item.data.type || 'plan' : null;
   const page = type ? pageKind(item.data) : null;
   const holdsFile = type === 'file' || type === 'text';
-  const inApp = ['text', 'sheet', 'paint'].includes(page);
+  const inApp = ['text', 'sheet', 'paint', 'pdf'].includes(page);
   const shared = isShared(item.id);
 
   if (type === 'board' || type === 'draw' || (inApp && item.data.file)) add('Open', () => openItem(item));

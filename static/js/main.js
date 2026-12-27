@@ -9,6 +9,7 @@ import { asUrl } from './links.js';
 import * as paint from './paint.js';
 import { boardPicture } from './pdf.js';
 import './props.js';
+import * as reader from './reader.js';
 import { closeSettings, openSettings } from './settings.js';
 import { copyEntries } from './share.js';
 import * as sheet from './sheet.js';
@@ -36,6 +37,7 @@ const PAGES = {
   text: { section: document.getElementById('writer'), editor: text },
   sheet: { section: document.getElementById('sheet'), editor: sheet },
   paint: { section: document.getElementById('paint'), editor: paint },
+  pdf: { section: document.getElementById('reader'), editor: reader },
 };
 const HINTS = {
   plan: 'Double-click anywhere to add a node. Drop in pictures, files or links.',

@@ -6,7 +6,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const VIEWS_KEY = 'dharana.views';
 const CARD_KINDS = ['node', 'image', 'video', 'link', 'text'];
 const START_VIEW = { x: 40, y: 56, z: 1 };
-const PAGES = ['text', 'sheet', 'paint'];
+const PAGES = ['text', 'sheet', 'paint', 'pdf'];
 
 const viewport = document.getElementById('viewport');
 const world = document.getElementById('world');

@@ -69,6 +69,7 @@ export function iconFor(type, name = '') {
   if (type === 'text') return 'txt';
   if (type === 'sheet') return 'sheet';
   if (type === 'paint') return 'paint';
+  if (type === 'pdf') return 'pdf';
   if (type === 'board' || type === 'draw') return 'board';
   if (type === 'file') return name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'file';
   return null;
