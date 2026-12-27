@@ -73,8 +73,8 @@ Click "Add bullet", type, and press Enter for a plain step. Pointing at "Add bul
 | Whiteboard | A page where double-click writes text and the Draw tool draws |
 | Drawing | A painting page inside Dharana (a real `.png` picture) |
 | Excel sheet | A spreadsheet inside Dharana (a real `.xlsx` file) |
-| PDF | A new blank one-page `.pdf`, opened in your PDF program |
-| File from this computer | Any file you choose. Text, Excel and PNG files open inside Dharana, the rest in their own program |
+| PDF | A new blank one-page `.pdf`, shown inside Dharana |
+| File from this computer | Any file you choose. Text, Excel, PNG and PDF files open inside Dharana, the rest in their own program |
 
 Type a name before choosing the kind to use it for the new bullet. Dropping files onto a node adds them as bullets too. A plain step is renamed on double-click. Right-click any bullet for its menu, which includes "Open in another program".
 
@@ -95,6 +95,10 @@ A basic grid. Type into a cell and press Enter or Tab. Arrow keys move, Delete c
 A cell starting with `=` is a formula: `+ - * /`, brackets, other cells such as `B2`, and `SUM`, `AVERAGE`, `MIN`, `MAX` and `COUNT` over a range such as `=SUM(B2:B9)`.
 
 A sheet shows up to 500 rows and 52 columns. Formatting, charts and other formulas in a file made elsewhere are not shown, and charts or pictures in it can be lost when it is saved here.
+
+### PDF
+
+A PDF opens inside Dharana, with the viewer's own buttons for pages, zoom, search and printing. No other program is needed. This goes for a PDF bullet and for a PDF dropped on a board. "Open in another program" is still there for filling in or editing one. On a phone, and in a shared space opened in a web browser, a PDF is downloaded instead.
 
 ### Drawing
 
@@ -173,8 +177,19 @@ The same server also shows Dharana in a web browser: open its address, sign in w
 
 Not there yet: changing a space's password and seeing who is in it. Two people cannot type in the same text file letter by letter.
 
-### Running the server
+### Share on the same Wi-Fi
 
+The Windows app can keep shared spaces on your own PC, for the devices on the same Wi-Fi. No internet is needed.
+
+In the sidebar under **Shared**, switch on **Share on this Wi-Fi**. The first time, Windows may ask whether to allow Dharana on private networks: choose Allow. An address such as `http://192.168.1.20:8780` appears, with a Copy button.
+
+Then press **Create a shared space**, leave **This Wi-Fi** chosen, and give it an ID and a password. Only this PC can create spaces here. To put a local node into it, open that node's menu and choose **Copy to shared space**.
+
+On another PC, press **Join a shared space** and give the address as the server address, with the ID and password. On a phone, join the same way in the Dharana app. A space kept this way has the word Wi-Fi beside its name.
+
+The PC must stay on with Dharana open, and the choice is remembered the next time it starts. These spaces are kept in the `wifi` folder inside your Dharana data folder. Use this on a network you trust: on the Wi-Fi the connection is not encrypted. If the router gives the PC a new address, the other devices join again with the new one.
+
+### Running the server
 `python server_main.py` starts it. Settings are environment variables:
 
 | Variable | Meaning | Default |
@@ -258,13 +273,14 @@ To install it, copy the APK to the phone, open it, and allow installing from tha
   - `ink.py` reads handwriting through the Windows ink recogniser.
   - `preview.py` reads a web page's title, cover picture and whether it is a video.
   - `app.py` has the routes.
+  - `wifi.py` runs that same server inside the desktop app for sharing on the same Wi-Fi.
   - `server.py`, `accounts.py` and `hub.py` are the hosted server for shared spaces: each space is the same app over its own folder, behind a sign-in, with a WebSocket that passes changes on. `server_main.py` starts it.
 - `extension/` is the browser extension that picks colours.
 - `android/` is the Android app: one Kotlin screen with a WebView. `static/js/touch.js` turns finger gestures into what the board expects, and `static/mobile.css` with `static/js/mobile.js` is the narrow layout.
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
-  - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
+  - `text.js`, `sheet.js`, `paint.js` and `reader.js` (PDF) are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
   - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
   - `settings.js`, `themes.js` and `theme-first.js` are Settings and the three themes, and `picker.js` is the "Edit colour" popup.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isPrivateHost, parseRoot, rootKey, splitRoute } from '../static/js/routes.js';
+import { isLocalNetwork, parseRoot, rootKey, serverAddress, splitRoute } from '../static/js/routes.js';
 
 const ROOT = '6f1c2d3e-0000-4000-8000-000000000001';
 const NODE = '6f1c2d3e-0000-4000-8000-000000000002';
@@ -26,14 +26,23 @@ test('a root key says which space it is in, and a local id says none', () => {
   assert.deepEqual(parseRoot('s/team-1'), { spaceId: null, id: 's/team-1' });
 });
 
-test('only an address on a private network counts as one', () => {
-  for (const host of ['10.0.2.2', '192.168.18.225', '172.16.0.1', '172.31.255.254', '169.254.3.4', '127.0.0.1']) assert.equal(isPrivateHost(host), true, host);
-  for (const host of ['172.32.0.1', '172.15.0.1', '8.8.8.8', '192.169.1.1', '10.0.0.256', '10.0.0', 'localhost', 'office-pc', '10.0.0.1.example.com', '']) {
-    assert.equal(isPrivateHost(host), false, host);
-  }
-});
-
 test('the address made from a root key leads back to the same key', () => {
   const key = rootKey('team-1', ROOT);
   assert.deepEqual(splitRoute(`#/${key}/${NODE}`), [key, NODE]);
+});
+
+test('a server on the same network is told from one on the internet', () => {
+  for (const address of ['http://127.0.0.1:8780', 'http://192.168.1.20:8780', 'http://10.0.0.7:8781', 'http://172.16.4.2:8780', 'http://localhost:8780']) {
+    assert.equal(isLocalNetwork(address), true, address);
+  }
+  for (const address of ['https://dharana.example', 'http://172.32.0.1:8780', 'http://8.8.8.8:8780', 'https://192.168.1.20', 'http://192.169.1.1', '']) {
+    assert.equal(isLocalNetwork(address), false, address);
+  }
+});
+
+test('a typed server address is made whole', () => {
+  assert.equal(serverAddress(' 192.168.1.20:8780 '), 'http://192.168.1.20:8780');
+  assert.equal(serverAddress('http://192.168.1.20:8780'), 'http://192.168.1.20:8780');
+  assert.equal(serverAddress('dharana.example'), 'https://dharana.example');
+  assert.equal(serverAddress('https://dharana.example'), 'https://dharana.example');
 });

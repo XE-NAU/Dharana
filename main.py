@@ -9,6 +9,7 @@ from pathlib import Path
 import uvicorn
 
 from dharana.app import create_app
+from dharana.wifi import WifiSharing
 
 PORT = 8765
 # The browser extension looks for Dharana on these ports, in this order. Keep extension/queue.js the same.
@@ -34,9 +35,12 @@ def listen(ports):
     raise OSError("No free port to run Dharana on")
 
 
-def start_server(data, port):
+def start_server(data, port, wifi_host="0.0.0.0"):
     sock = listen([port, *KNOWN_PORTS, 0])
-    config = uvicorn.Config(create_app(data), log_config=None, access_log=False)
+    # Sharing on the same Wi-Fi keeps its spaces in a folder of its own, and comes on again if it was left on.
+    wifi = WifiSharing(Path(data) / "wifi", host=wifi_host)
+    wifi.resume()
+    config = uvicorn.Config(create_app(data, wifi=wifi), log_config=None, access_log=False)
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
@@ -50,9 +54,10 @@ def main():
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--data", default=str(default_data_folder()), help="folder for nodes and added files")
     parser.add_argument("--browser", action="store_true", help="open in the web browser instead of a window")
+    parser.add_argument("--wifi-host", default="0.0.0.0", help="address that sharing on the same Wi-Fi listens on")
     args = parser.parse_args()
 
-    server, thread, address = start_server(args.data, args.port)
+    server, thread, address = start_server(args.data, args.port, args.wifi_host)
     if args.browser:
         webbrowser.open(address)
         print(f"Dharana is running at {address}. Press Ctrl+C to stop.")

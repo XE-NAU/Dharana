@@ -6,7 +6,7 @@ const KINDS = ['node', 'image', 'video', 'link', 'text', 'stroke', 'edge'];
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const HEX = /^#[0-9a-f]{6}$/;
 // The pages a file opens in. An Excel sheet needs the desktop app, so on the phone it is a plain file.
-const PAGES = { '.txt': 'text', '.png': 'paint' };
+const PAGES = { '.txt': 'text', '.png': 'paint', '.pdf': 'pdf' };
 const DEFAULT_HEIGHT = 90;
 const MARGIN = 60;
 const GAP = 24;

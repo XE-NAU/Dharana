@@ -23,6 +23,7 @@ test('a board lists its cards in the order they were made, with the bullets of e
   add(3, { parent_id: id(1), data: { title: 'Passport', done: true } });
   add(4, { parent_id: id(1), data: { title: 'Notes', type: 'file', name: 'Notes.txt', file: 'a'.repeat(32) } });
   add(5, { parent_id: id(1), data: { title: 'Costs', type: 'file', name: 'Costs.xlsx' } });
+  add(6, { parent_id: id(1), data: { title: 'Ticket', type: 'file', name: 'Ticket.PDF' } });
   const board = store.canvas(ROOT);
   assert.deepEqual(board.notebook, { id: ROOT, name: 'Trip plan' });
   assert.deepEqual([board.board, board.path, board.node], ['plan', [], {}]);
@@ -34,6 +35,7 @@ test('a board lists its cards in the order they were made, with the bullets of e
       { id: id(4), title: 'Notes', done: false, type: 'text', name: 'Notes.txt' },
       // An Excel sheet cannot be opened on the phone, so there it counts as a plain file.
       { id: id(5), title: 'Costs', done: false, type: 'file', name: 'Costs.xlsx' },
+      { id: id(6), title: 'Ticket', done: false, type: 'pdf', name: 'Ticket.PDF' },
     ],
   });
 });

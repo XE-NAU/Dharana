@@ -12,18 +12,21 @@ export function parseRoot(key) {
   return { spaceId, id };
 }
 
-// True for an address on a home or office network, or this device itself:
-// 10.x.x.x, 172.16 to 172.31, 192.168.x.x, 169.254.x.x and 127.x.x.x. A name is never one.
-export function isPrivateHost(host) {
-  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
-  const [a, b, c, d] = host.split('.').map(Number);
-  if (Math.max(a, b, c, d) > 255) return false;
-  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
-}
-
 // The root and the node named in an address.
 export function splitRoute(hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (parts[0] !== 's') return parts;
   return [parts.slice(0, 3).join('/'), parts[3]];
+}
+
+// True for the address of a server on a PC of the same network (or this PC itself), not on the internet.
+export function isLocalNetwork(address) {
+  return /^http:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
+}
+
+// A server address as typed, made whole. One made of numbers is a PC on the same network, reached without https.
+export function serverAddress(typed) {
+  const address = typed.trim();
+  if (/^https?:\/\//i.test(address)) return address;
+  return `${/^[\d.]+(:\d+)?$/.test(address) ? 'http' : 'https'}://${address}`;
 }

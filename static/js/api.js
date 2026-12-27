@@ -1,6 +1,6 @@
-import { parseRoot, rootKey as keyOf, splitRoute } from './routes.js';
+import { isLocalNetwork, parseRoot, rootKey as keyOf, serverAddress, splitRoute } from './routes.js';
 
-export { splitRoute };
+export { isLocalNetwork, serverAddress, splitRoute };
 
 const SPACES_KEY = 'dharana.spaces';
 const STORED = /^[0-9a-f]{32}$/;
@@ -394,6 +394,9 @@ export const api = {
     return call('POST', '/api/export', form);
   },
   discard: (file) => call('POST', '/api/discard', { file }, home(file)),
+  // Sharing on the same Wi-Fi is run by the desktop app on this PC, so these two always go to it.
+  wifi: async () => ((await hosted) || onDevice ? { available: false } : call('GET', '/api/wifi')),
+  setWifi: (on) => call('POST', '/api/wifi', { on }),
   colors: () => call('GET', '/api/colors'),
   saveColor: (hex) => call('POST', '/api/colors', { id: crypto.randomUUID(), hex }),
   deleteColor: (id) => call('DELETE', `/api/colors/${id}`),

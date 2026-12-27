@@ -49,7 +49,7 @@ create table if not exists palettes (
 
 HEX = re.compile(r"#[0-9a-f]{6}")
 SOURCE = re.compile(r"[A-Za-z0-9 ._:\[\]-]{0,100}")
-PAGES = {".txt": "text", ".xlsx": "sheet", ".png": "paint"}
+PAGES = {".txt": "text", ".xlsx": "sheet", ".png": "paint", ".pdf": "pdf"}
 
 
 class NotFound(Exception):

@@ -738,6 +738,9 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 /* Text page */
 #writer { background: var(--bg); }
 #writer-text { flex: 1; width: calc(100% - 40px); max-width: 880px; margin: 18px auto 0; padding: 34px 44px; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; outline: none; resize: none; background: var(--sheet); color: var(--paper-ink); box-shadow: var(--shadow); line-height: 1.6; tab-size: 4; }
+#reader-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); }
+.reader-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-note { margin: 48px auto; max-width: 420px; padding: 0 20px; text-align: center; color: var(--soft); }
 
 /* Sheet page */
 #sheet-cell { min-width: 56px; padding: var(--pad-y) 8px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--raised); text-align: center; font-weight: 600; color: var(--soft); }
