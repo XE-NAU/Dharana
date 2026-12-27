@@ -186,7 +186,9 @@ export function edit(id) {
 export function openItem(item, program) {
   if (item.kind === 'text') return;
   const page = item.kind === 'node' ? pageKind(item.data) : item.kind;
-  if (page === 'file' || page === 'image' || program) api.openFile(item.id, program).catch(report);
+  // An Excel sheet kept on a phone has no page to open in there, so it is handed over like any other file.
+  const plain = page === 'file' || page === 'image' || (page === 'sheet' && keptOnPhone(item.id));
+  if (plain || program) api.openFile(item.id, program).catch(report);
   else if (item.kind === 'node') openNode(item.id);
   else if (item.kind === 'video' && item.data.video) api.openUrl(videoUrl(item.data)).catch(report);
   else api.openUrl(item.data.url).catch(report);
@@ -342,7 +344,7 @@ export function openStep(parentId, stepId, program) {
   const step = findStep(parentId, stepId);
   if (!step) return;
   if (step.type === 'plan') renameStep(parentId, step);
-  else if (step.type === 'file' || program) api.openFile(step.id, program).catch(report);
+  else if (step.type === 'file' || program || (step.type === 'sheet' && keptOnPhone(step.id))) api.openFile(step.id, program).catch(report);
   else openNode(step.id);
 }
 

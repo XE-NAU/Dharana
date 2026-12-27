@@ -12,12 +12,12 @@ android {
         applicationId = "app.dharana.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
-        // The default server address, from gradle.properties. The app reads it as BuildConfig.DEFAULT_SERVER.
-        val server = providers.gradleProperty("dharanaServer").getOrElse("").trim()
-        buildConfigField("String", "DEFAULT_SERVER", "\"$server\"")
+        versionCode = 3
+        versionName = "1.2"
     }
+
+    // The pages the app shows: the repository's static folder, copied in by the task below.
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("pages"))
 
     buildFeatures {
         buildConfig = true
@@ -33,6 +33,13 @@ android {
         checkReleaseBuilds = false
     }
 }
+
+// Copies the pages into the build each time, so there is one copy to edit and none to commit twice.
+val copyPages = tasks.register<Sync>("copyPages") {
+    from(rootProject.file("../static"))
+    into(layout.buildDirectory.dir("pages/static"))
+}
+tasks.named("preBuild") { dependsOn(copyPages) }
 
 kotlin {
     compilerOptions {
