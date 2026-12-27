@@ -152,5 +152,5 @@ Run the tests with:
 
 ```
 .venv\Scripts\python -m unittest discover -s tests
-node --test tests/shapes.test.mjs tests/editors.test.mjs tests/harmony.test.mjs
+node --test tests/
 ```

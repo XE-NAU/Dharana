@@ -6,6 +6,7 @@ import {
 } from './canvas.js';
 import { watchColors } from './colors.js';
 import { tidy } from './shapes.js';
+import { toolFor } from './shortcuts.js';
 import { el, showMenu, toast } from './ui.js';
 
 const PEN_COLORS = ['#1f2328', '#8a8f98', '#b3261e', '#2b6cb0', '#2f855a', '#b7791f'];
@@ -17,7 +18,7 @@ const PEN_MODES = [
 ];
 const READ_AFTER = 1100;
 const PEN_KEY = 'dharana.pen';
-const TOOL_KEYS = { v: 'select', n: 'node', t: 'text', d: 'draw', e: 'erase', c: 'connect' };
+const TOOL_NAMES = ['select', 'node', 'text', 'draw', 'erase', 'connect'];
 const TIPS = {
   select: 'Drag empty space to move around \u00b7 Double-click to add a node \u00b7 Ctrl + scroll to zoom',
   node: 'Click where the new node should go',
@@ -51,7 +52,7 @@ const freeform = () => state.board === 'board' || state.board === 'draw';
 export function setTool(name) {
   if (writing.length) readWriting();
   state.tool = name;
-  for (const tool of Object.values(TOOL_KEYS)) viewport.classList.toggle(`tool-${tool}`, tool === name);
+  for (const tool of TOOL_NAMES) viewport.classList.toggle(`tool-${tool}`, tool === name);
   for (const button of dock.children) button.classList.toggle('on', button.dataset.tool === name);
   pens.hidden = name !== 'draw';
   listeners.selection();
@@ -353,8 +354,8 @@ window.addEventListener('keydown', (event) => {
   } else if (command && key === 'y') {
     event.preventDefault();
     redo();
-  } else if (!command && !event.altKey && TOOL_KEYS[key]) {
-    setTool(TOOL_KEYS[key]);
+  } else if (!command && !event.altKey && toolFor('board', key)) {
+    setTool(toolFor('board', key));
   } else if ((key === 'delete' || key === 'backspace') && item) {
     event.preventDefault();
     remove(item.id);

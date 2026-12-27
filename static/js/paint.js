@@ -2,16 +2,17 @@ import { api } from './api.js';
 import { createColors } from './colors.js';
 import { floodFill } from './fill.js';
 import { icon } from './icons.js';
+import { keyFor, toolFor, watchKeys } from './shortcuts.js';
 import { el, toast } from './ui.js';
 
 const TOOLS = [
-  ['brush', 'Brush', 'b'],
-  ['eraser', 'Eraser', 'e'],
-  ['fill', 'Fill', 'g'],
-  ['line', 'Line', 'l'],
-  ['box', 'Box', 'r'],
-  ['oval', 'Oval', 'o'],
-  ['picker', 'Picker', 'i'],
+  ['brush', 'Brush'],
+  ['eraser', 'Eraser'],
+  ['fill', 'Fill'],
+  ['line', 'Line'],
+  ['box', 'Box'],
+  ['oval', 'Oval'],
+  ['picker', 'Picker'],
 ];
 const PAPER = '#ffffff';
 const UNDO_STEPS = 30;
@@ -43,15 +44,24 @@ function setTool(name) {
   for (const button of toolBox.children) button.classList.toggle('on', button.dataset.tool === name);
 }
 
-for (const [name, label, key] of TOOLS) {
+function nameTools() {
+  for (const button of toolBox.children) {
+    const key = keyFor(`paint.${button.dataset.tool}`);
+    button.title = key ? `${button.dataset.label} (${key.toUpperCase()})` : button.dataset.label;
+  }
+}
+
+for (const [name, label] of TOOLS) {
   const button = el('button');
   button.type = 'button';
   button.dataset.tool = name;
-  button.title = `${label} (${key.toUpperCase()})`;
+  button.dataset.label = label;
   button.append(icon(name), el('span', '', label));
   button.addEventListener('click', () => setTool(name));
   toolBox.append(button);
 }
+nameTools();
+watchKeys(nameTools);
 setTool(tool);
 
 const whole = () => ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -195,7 +205,7 @@ window.addEventListener('keydown', (event) => {
   const command = event.ctrlKey || event.metaKey;
   if (command && key === 'z') step(event.shiftKey ? redone : undone, event.shiftKey ? undone : redone);
   else if (command && key === 'y') step(redone, undone);
-  else if (!command && !event.altKey && TOOLS.some((entry) => entry[2] === key)) setTool(TOOLS.find((entry) => entry[2] === key)[0]);
+  else if (!command && !event.altKey && TOOLS.some((entry) => entry[0] === toolFor('paint', key))) setTool(toolFor('paint', key));
   else return;
   event.preventDefault();
 });
