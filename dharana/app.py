@@ -112,6 +112,10 @@ class DiscardIn(BaseModel):
     file: str
 
 
+class WifiIn(BaseModel):
+    on: bool
+
+
 class LayerIn(BaseModel):
     name: str
     visible: bool = True
@@ -124,8 +128,9 @@ class LayersIn(BaseModel):
     layers: list[LayerIn]
 
 
-def create_app(data_dir, launch=launch, downloads=None, shared=None):
+def create_app(data_dir, launch=launch, downloads=None, shared=None, wifi=None):
     # shared is given by dharana/server.py when this app serves one shared space instead of the desktop's nodes.
+    # wifi is given by main.py: the switch for sharing on the same Wi-Fi (dharana/wifi.py). Without it there is none.
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     downloads = Path(downloads) if downloads else Path.home() / "Downloads"
@@ -164,6 +169,20 @@ def create_app(data_dir, launch=launch, downloads=None, shared=None):
     @app.get("/api/config")
     def config():
         return {"mode": "desktop"}
+
+    @app.get("/api/wifi")
+    def wifi_state():
+        return wifi.state() if wifi else {"available": False}
+
+    @app.post("/api/wifi")
+    def wifi_switch(body: WifiIn):
+        if not wifi:
+            raise Invalid("Sharing on this Wi-Fi is not part of this copy of Dharana")
+        try:
+            wifi.switch(body.on)
+        except OSError:
+            raise Invalid("Sharing could not be started: the ports it uses are taken by another program")
+        return wifi.state()
 
     @app.get("/api/notebooks")
     def list_notebooks():

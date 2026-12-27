@@ -117,6 +117,8 @@ class Settings:
     # New spaces need this code. With no code, nobody can create one unless open says anyone may.
     invite: str = ""
     open: bool = False
+    # False when only the program that runs the server knows the code, so its page offers nobody to create a space.
+    invite_shown: bool = True
     max_upload: int = 25 * MB
     max_space: int = 200 * MB
     max_spaces: int = 20
@@ -861,7 +863,8 @@ def create_server(data_dir, settings=None):
     def config(request: Request):
         server.show_address(request.headers, request.client)
         # create says whether a new space can be made here at all, invite whether that takes a code.
-        return {"mode": "server", "invite": bool(settings.invite), "create": bool(settings.invite or settings.open)}
+        invite = bool(settings.invite) and settings.invite_shown
+        return {"mode": "server", "invite": invite, "create": invite or settings.open}
 
     @app.post("/api/spaces")
     def create_space(body: SpaceIn, request: Request):

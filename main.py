@@ -9,6 +9,7 @@ from pathlib import Path
 import uvicorn
 
 from dharana.app import create_app
+from dharana.wifi import WifiSharing
 
 PORT = 8765
 # The browser extension looks for Dharana on these ports, in this order. Keep extension/queue.js the same.
@@ -36,7 +37,10 @@ def listen(ports):
 
 def start_server(data, port):
     sock = listen([port, *KNOWN_PORTS, 0])
-    config = uvicorn.Config(create_app(data), log_config=None, access_log=False)
+    # Sharing on the same Wi-Fi keeps its spaces in a folder of its own, and comes on again if it was left on.
+    wifi = WifiSharing(Path(data) / "wifi")
+    wifi.resume()
+    config = uvicorn.Config(create_app(data, wifi=wifi), log_config=None, access_log=False)
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
