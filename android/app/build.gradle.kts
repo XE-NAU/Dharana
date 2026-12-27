@@ -12,8 +12,8 @@ android {
         applicationId = "app.dharana.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // The pages the app shows: the repository's static folder, copied in by the task below.

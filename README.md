@@ -185,7 +185,7 @@ In the sidebar under **Shared**, switch on **Share on this Wi-Fi**. The first ti
 
 Then press **Create a shared space**, leave **This Wi-Fi** chosen, and give it an ID and a password. Only this PC can create spaces here. To put a local node into it, open that node's menu and choose **Copy to shared space**.
 
-On another PC, press **Join a shared space** and give the address as the server address, with the ID and password. On a phone, join the same way in the Dharana app. A space kept this way has the word Wi-Fi beside its name.
+On another PC, press **Join a shared space** and give the address as the server address, with the ID and password. On a phone, join the same way in the Dharana app, typing the address. A space kept this way has the word Wi-Fi beside its name.
 
 The PC must stay on with Dharana open, and the choice is remembered the next time it starts. These spaces are kept in the `wifi` folder inside your Dharana data folder. Use this on a network you trust: on the Wi-Fi the connection is not encrypted. If the router gives the PC a new address, the other devices join again with the new one.
 
@@ -239,7 +239,7 @@ The popup also lists your last colours. Click one to copy its code.
 
 ## Dharana on a phone
 
-Open your Dharana server in the phone's browser, or install the Android app. Sign in with a shared space's ID and password.
+Install the Android app, or open your Dharana server in the phone's browser and sign in with a shared space's ID and password.
 
 - **Layout:** on a narrow screen the node list is behind the menu button at the top left, and File, Edit and View are behind the button at the top right. The tools are a bar under the board, or at the right when the phone is held sideways. Tap a card to select it; its details slide up above the tools.
 - **Touch:** one finger moves a card or the board, two fingers move and zoom. Double-tap empty space to add a node, double-tap a bullet to open it, and hold a finger on a card, bullet or line for its menu. In Draw, hold on a line to erase it.
@@ -247,17 +247,18 @@ Open your Dharana server in the phone's browser, or install the Android app. Sig
 
 ### Android app
 
-The `android` folder holds a small app that shows a Dharana server full screen, so the phone gets the same Dharana with no second copy of the code.
+The app has Dharana inside it, so it opens at once and works without a connection. The same code runs on the phone as on the PC; the `android` folder holds only a small shell around it.
 
-- It opens the server whose address is `dharanaServer` in `android\gradle.properties`. With that left empty it asks for an address on first start.
-- If the server is asleep the app says "Starting the server" and waits.
-- Back closes what is open, goes back a page, and at the first page offers Close, Stay, Reload the page and Change server.
-- Files you download go to the phone's Downloads folder.
+- **Local nodes** are kept on the phone, in the app's own storage. They stay through updates, and are removed if you uninstall the app or clear its storage. They are separate from the local nodes on your PC.
+- On the phone a local node can hold cards, bullets, text files, drawings, whiteboards, pictures and files. Excel sheets, new PDFs and "Save page as PDF" need the desktop app or a shared space. A file you open from a local node is saved to the phone's Downloads folder.
+- **Shared spaces:** open the menu, then "Join a shared space" or "Create a shared space". The server address is filled in; type the ID and password.
+- **Sync over Wi-Fi:** on the PC, switch on "Share on this Wi-Fi"; it shows an address such as `192.168.18.225:8780`. On the phone choose "Join a shared space" and type that address, the ID and the password. Both devices must be on the same Wi-Fi, and the PC must stay on with Dharana open. No internet is needed.
+- To have a node on both the phone and the PC, put it in a shared space: "Copy to shared space" in the node's menu.
+- Back closes what is open, goes back a page, and at the first page offers Close, Stay and Reload.
 
-Build it with `android\build.bat`; the APK is `android\app\build\outputs\apk\debug\app-debug.apk`. The build needs a JDK 17 and the Android SDK; `build.bat` looks for them in `C:\Users\acer\dharana-work\tools`, or in the folder named by `DHARANA_TOOLS`. To build for another server, add `-PdharanaServer=<address>` to the Gradle command.
+To install it, open the APK on the phone and allow installing from that source when Android asks. It is a test build signed with a debug key, not a Play Store release. Updating from version 1.0 or 1.1 of the app forgets which shared spaces were joined: join them again with their ID and password.
 
-To install it, copy the APK to the phone, open it, and allow installing from that source when Android asks. It is a test build signed with a debug key, not a Play Store release.
-
+Build it with `android\build.bat`; the APK is `android\app\build\outputs\apk\debug\app-debug.apk`. The build needs a JDK 17 and the Android SDK; `build.bat` looks for them in `C:\Users\acer\dharana-work\tools`, or in the folder named by `DHARANA_TOOLS`. The pages are copied into the app when it is built, so build it again after changing anything in `static`.
 ## Not built yet
 
 - One pen that tidies shapes and reads handwriting by itself
@@ -276,7 +277,7 @@ To install it, copy the APK to the phone, open it, and allow installing from tha
   - `wifi.py` runs that same server inside the desktop app for sharing on the same Wi-Fi.
   - `server.py`, `accounts.py` and `hub.py` are the hosted server for shared spaces: each space is the same app over its own folder, behind a sign-in, with a WebSocket that passes changes on. `server_main.py` starts it.
 - `extension/` is the browser extension that picks colours.
-- `android/` is the Android app: one Kotlin screen with a WebView. `static/js/touch.js` turns finger gestures into what the board expects, and `static/mobile.css` with `static/js/mobile.js` is the narrow layout.
+- `android/` is the Android app: one Kotlin screen with a WebView. `static/js/touch.js` turns finger gestures into what the board expects, and `static/mobile.css` with `static/js/mobile.js` is the narrow layout. In the app, `static/js/device.js` and `devicestore.js` keep local nodes in the phone's own storage and answer the calls the desktop's backend answers.
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
