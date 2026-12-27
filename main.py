@@ -11,6 +11,8 @@ import uvicorn
 from dharana.app import create_app
 
 PORT = 8765
+# The browser extension looks for Dharana on these ports, in this order. Keep extension/queue.js the same.
+KNOWN_PORTS = [8765, 8766, 8767, 8768, 8769]
 
 
 def default_data_folder():
@@ -20,17 +22,20 @@ def default_data_folder():
     return Path.home() / ".local" / "share" / "dharana"
 
 
-def listen(port):
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        sock.bind(("127.0.0.1", port))
-    except OSError:
-        sock.bind(("127.0.0.1", 0))
-    return sock
+def listen(ports):
+    """Opens the first of these ports that is free. Port 0 means any free port."""
+    for port in ports:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("127.0.0.1", port))
+            return sock
+        except OSError:
+            sock.close()
+    raise OSError("No free port to run Dharana on")
 
 
 def start_server(data, port):
-    sock = listen(port)
+    sock = listen([port, *KNOWN_PORTS, 0])
     config = uvicorn.Config(create_app(data), log_config=None, access_log=False)
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -59,6 +64,8 @@ def main():
     else:
         import webview
 
+        # A file in a shared space is downloaded instead of opened, which the window only allows when asked.
+        webview.settings["ALLOW_DOWNLOADS"] = True
         webview.create_window("Dharana", address, width=1320, height=860, min_size=(900, 600))
         webview.start(private_mode=False, storage_path=str(Path(args.data) / "window"))
     server.should_exit = True

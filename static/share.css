@@ -1,0 +1,96 @@
+/* Shared spaces: the Shared section of the sidebar, the join and create forms, the sign-in screen. */
+
+/* share.js builds these rows as plain text. Their icons are the drawings from icons.js, used as a mask
+   so they take the colour of the words beside them. */
+.space-roots a::before, #shared > button::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+.space-roots a { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5h11a1 1 0 011 1v9a1 1 0 01-1 1h-11a1 1 0 01-1-1v-9a1 1 0 011-1z M6.5 8.2h7 M6.5 11.6h4.5'/%3E%3C/svg%3E"); }
+#shared > button:nth-last-of-type(2) { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 11.5a3 3 0 004.2 0l2.3-2.3a3 3 0 00-4.2-4.2l-.9.9 M11.5 8.5a3 3 0 00-4.2 0L5 10.8A3 3 0 009.2 15l.9-.9'/%3E%3C/svg%3E"); }
+#shared > button:last-of-type { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4.5v11 M4.5 10h11'/%3E%3C/svg%3E"); }
+
+#shared { display: flex; flex-direction: column; gap: 2px; }
+#shared > button { justify-content: flex-start; gap: 9px; padding: var(--pad-y) 8px; border-color: transparent; background: none; color: var(--soft); text-align: left; }
+#shared > button:hover { background: var(--hover); border-color: transparent; color: var(--ink); }
+#shared > button:active { background: var(--press); }
+
+.space-head { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 0 0 0 8px; }
+.space-name { flex: 1; min-width: 0; font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-mark { display: flex; align-items: center; gap: 7px; margin: -3px 0 4px 10px; font-size: 12px; color: var(--faint); white-space: nowrap; }
+.space-mark::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.space-mark.live { color: var(--accent-strong); }
+.space-mark.live::before { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.space-mark.reconnecting { color: var(--danger); }
+.space-mark.reconnecting::before { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+
+.space-roots { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.space-roots li { position: relative; display: flex; align-items: center; border-radius: var(--radius-s); color: var(--soft); transition: background-color var(--quick), color var(--quick); }
+.space-roots li:hover { background: var(--hover); color: var(--ink); }
+.space-roots li.active { background: var(--accent-soft); color: var(--accent-strong); }
+.space-roots li.active a { font-weight: 600; }
+.space-roots li.none { padding: var(--pad-y) 8px; font-size: 12px; color: var(--faint); }
+.space-roots li.none:hover { background: none; color: var(--faint); }
+.space-roots a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: var(--pad-y) 34px var(--pad-y) 8px; border: 1px solid transparent; border-radius: var(--radius-s); color: inherit; font-weight: 500; text-decoration: none; white-space: nowrap; overflow: hidden; }
+#shared .more { flex: none; width: 26px; padding: 2px 0; border-color: transparent; background: none; color: var(--soft); font-size: 16px; line-height: 1.2; }
+#shared .more:hover { background: var(--hover); border-color: transparent; color: var(--ink); }
+#shared .more:active { background: var(--press); }
+.space-roots .more { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.space-roots li:hover .more, .space-roots .more:focus-visible { opacity: 1; }
+
+/* The join and create forms, in a dialog and on the sign-in screen */
+.share-dialog { width: 420px; }
+.share-form { display: flex; flex-direction: column; gap: 12px; }
+.share-field { display: flex; flex-direction: column; gap: 5px; font-size: 0.9em; font-weight: 500; color: var(--soft); }
+.share-field input { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); outline: none; background: var(--panel); color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; user-select: text; -webkit-user-select: text; transition: border-color var(--quick), box-shadow var(--quick); }
+.share-field input:hover { border-color: var(--faint); }
+.share-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.share-field input::placeholder { color: var(--faint); }
+.share-error { margin: 0; padding: 8px 10px; border-radius: var(--radius-s); background: var(--danger-soft); color: var(--danger); }
+.share-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+
+/* The sign-in screen is the first thing seen when the page comes from the hosted server, also on a phone. */
+#signin {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  padding: 20px;
+  overflow-y: auto;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.signin-card { width: 400px; max-width: 100%; margin: auto; padding: 30px 30px 24px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--lift); }
+.signin-card h1 { display: flex; align-items: center; gap: 11px; margin: 0 0 8px; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; font-size: 26px; letter-spacing: -0.02em; color: var(--ink); }
+.signin-card h1::before { content: ""; flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); box-shadow: inset 0 0 0 5px var(--accent), inset 0 0 0 8px var(--panel); }
+.signin-card p { margin: 0 0 20px; color: var(--soft); }
+.signin-card .share-error { margin: 0; }
+.signin-card .share-buttons { margin-top: 8px; }
+.signin-card .share-buttons button { flex: 1; padding-top: 9px; padding-bottom: 9px; }
+.signin-other { display: flex; margin: 18px auto 0; border-color: transparent; background: none; color: var(--accent-strong); }
+.signin-other:hover { border-color: transparent; background: var(--accent-soft); }
+@media (max-width: 600px) {
+  .signin-card { padding: 24px 20px 18px; }
+  /* Text smaller than 16px makes a phone zoom in when a field is touched. */
+  .share-field input { font-size: 16px; padding: 11px 12px; }
+  .signin-card .share-buttons button, .signin-other { padding-top: 12px; padding-bottom: 12px; }
+}
+
+/* The Reconnecting line, and the notice that someone else saved the open file */
+#share-banner, #share-notice { position: fixed; z-index: 25; left: 50%; top: calc(var(--bar) + 54px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--panel); box-shadow: var(--lift); color: var(--ink); font-size: 0.93em; }
+#share-banner { display: flex; align-items: center; gap: 9px; border-color: var(--danger); }
+#share-banner::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+#share-notice { top: calc(var(--bar) + 100px); display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#share-banner[hidden], #share-notice[hidden] { display: none; }
+
+/* A line someone else is still drawing. */
+.stroke.remote { opacity: 0.75; }
+
+/* Reading handwriting needs Windows, so that pen is not offered when the page comes from the server. */
+body.hosted #pens button[data-pick="write"] { display: none; }

@@ -26,10 +26,20 @@ Your nodes are kept in `%LOCALAPPDATA%\Dharana`. Copy that folder to back up or 
 
 ## The window
 
-- **Menu bar:** File (new node, add a file or link, save a page as PDF), Edit (undo, redo, delete), View (zoom, show all) and Colors (the Colours page).
+- **First screen:** with no node open you see a tile for each node and a "New node" tile. "All nodes" in the sidebar, or the name Dharana, brings you back to it.
+- **Menu bar:** File (new node, add a file or link, save a page as PDF, Settings), Edit (undo, redo, delete), View (zoom, show all) and Colors (the Colours page). The gear at the right opens Settings.
 - **Address line:** Back and Forward step through the pages you have visited, and Home goes to the top board of the node you are in. Next to them is where you are. A node's name in the address is only a label, because a node has no page of its own.
-- **Left:** your top-level nodes under Local. Shared is a placeholder until sharing is built.
-- **Right:** the tools, and Properties for whatever is selected.
+- **Left:** your top-level nodes under Local, and the shared spaces you have joined under Shared.
+- **Right:** the tools, and Properties for whatever is selected. In the Friendly theme the tools float over the bottom of the board instead.
+
+## Settings
+
+Open Settings with the gear at the top right, or File, then Settings.
+
+- **Theme:** Friendly (light and roomy), Studio (dark and compact, like a drawing program) or Document (plain, text first). Boards and pages stay light paper in every theme.
+- **Keyboard shortcuts:** every tool of the board and of the drawing page is listed with its key. Click a tool and press a letter or a digit to change it. A key that another tool already has is refused, and you are told which tool has it. The cross clears a shortcut, and "Reset to defaults" brings the original keys back.
+
+Settings are kept on this computer.
 
 ## Nodes and bullets
 
@@ -41,7 +51,7 @@ A node is a list of bullets. Double-click its title to rename it. With a node se
 
 ### Bullets
 
-Type in "Add bullet" and press Enter for a plain step. Point at **Kind** next to it to add another kind. Each kind shows its icon at the end of the bullet and opens on double-click:
+Click "Add bullet", type, and press Enter for a plain step. Pointing at "Add bullet" opens a list beside it with the other kinds. Each kind shows its icon at the end of the bullet and opens on double-click:
 
 | Kind | What opens |
 |---|---|
@@ -74,7 +84,17 @@ A sheet shows up to 500 rows and 52 columns. Formatting, charts and other formul
 
 ### Drawing
 
-A simple painting page: Brush, Eraser, Fill, Line, Box, Oval and Picker, with a size slider, Undo, Redo and Clear. Keys: B, E, G, L, R, O, I, and Ctrl + Z.
+A painting page with layers. The picture is a real `.png` that opens in any program.
+
+- **Tools:** Select (S), Brush (B), Eraser (E), Fill (G), Line (L), Box (R), Oval (O), Picker (I). The brush shows a ring of its own size; the eraser is a square box and rubs out exactly that square.
+- **Two colours:** the left mouse button draws with the primary colour, the right button with the secondary. Click one of the two swatches to choose which the colour wheel changes. X swaps them. The row of ready colours sets the primary with a left click and the secondary with a right click.
+- **Select:** drag to select an area, drag inside it to move it, arrow keys move it by one pixel (ten with Shift). Delete clears it. Ctrl + C, X and V copy, cut and paste, also to and from other programs. Ctrl + A selects everything. Escape, Enter or a click outside sets it down. Crop to selection makes the picture that size.
+- **Layers:** add, duplicate, delete, move up or down, merge down, hide, rename (double-click) and set the opacity. Tools work on the highlighted layer. The Background layer is paper: rubbing it out leaves white. Up to 20 layers.
+- **Size:** drag the handles on the right edge, bottom edge or corner, or press Resize to type a size, from 16 to 4000 pixels. Resize the canvas adds or cuts space around the picture; Stretch the picture scales it.
+- **Zoom:** the − and + buttons, Ctrl + scroll, and the percent button to fit the picture in the window.
+- **Undo and redo:** Ctrl + Z and Ctrl + Y, for everything above.
+
+The layers are kept in a file named `.layers.zip` beside the PNG. If another program changes the PNG, the layers no longer match it and the picture opens as one layer.
 
 ## Colours
 
@@ -83,11 +103,12 @@ Colors in the menu bar opens the Colours page, where palettes are made.
 - **Wheel:** every colour of the palette is a dot. Drag a dot, and the other colours move with it to keep the colour rule. The slider under the wheel sets the brightness of the selected colour.
 - **Colour rule:** Analogous, Monochromatic, Complementary, Split complementary, Triad, Square, Compound and Shades. Custom lets each colour be changed by itself.
 - **Number of colours:** from 2 to 10.
-- **Strips:** click a strip to select that colour. Its code, such as `#3B5BDB`, can be typed over.
+- **Strips:** click a strip to select that colour. Its code, such as `#3B5BDB`, can be typed over. The two buttons on a strip copy its code and open "Edit colour".
+- **Edit colour:** a popup with the code as HEX, RGB or HSL, a colour square, hue and brightness sliders, and your saved colours.
 - **Palette from a picture:** choose a picture, or drop one on the page, to get its main colours.
 - **Save palette:** keeps the palette under its name. Saving again with the same name updates it. Click a saved palette to open it.
 - **Export:** saves the palette to your Downloads folder as a picture (`.png`) or as a list of colour codes (`.txt`).
-- **Save this colour:** keeps the selected colour by itself. Colours sent by the browser extension will be listed here too, once it is built.
+- **Save this colour:** keeps the selected colour by itself. Colours picked with the browser extension are listed here too.
 
 Saved colours and palette colours are offered as pen colours in the Draw tool, and in the colour panel beside every drawing.
 
@@ -97,10 +118,12 @@ Saved colours and palette colours are offered as pen colours in the Draw tool, a
 |---|---|---|
 | Select | V | Drag a card to move it. Drag empty space to move around the board. Double-click empty space to add a node (or to write, on a whiteboard). |
 | Node | N | Click where a new node should go. |
-| Text | T | Click and write plain text on the board. Select the text to set its size in Properties. |
-| Draw | D | Drag to draw. Right-click a line to erase it. |
+| Text | T | Click and write plain text on the board. Select the text to set its size and colour in Properties. |
+| Draw | D | Drag to draw. Right-click a line to erase it. The rainbow swatch among the pen colours chooses any colour. |
 | Erase | E | Drag over drawings or arrows to erase them. |
 | Connect | C | Drag from one card to another to join them with an arrow. |
+
+The keys above are the ones Dharana starts with; change them in Settings.
 
 The Draw tool has three pens: **Pen** draws freely, **Shape** turns a rough line, circle, oval or rectangle into a perfect one, and **Write** turns handwriting into typed text with the reader built into Windows.
 
@@ -124,12 +147,71 @@ Other controls:
 
 Deleted things come back with Ctrl + Z while you stay on the same board, and are removed for good after 30 days. Deleting a top-level node cannot be undone.
 
+## Shared spaces
+
+A shared space is a set of nodes kept on a server, so several computers can work in it at once. It has an ID and a password. Anyone who has both can open it and change what is in it.
+
+In the sidebar under **Shared**, choose **Create a shared space** or **Join a shared space** and give the server address, the ID and the password. The space is then listed with its nodes, a mark that says Live or Reconnecting, and how many people are in it. Its menu has New node, Copy ID, Leave and Delete this shared space. Deleting asks for the password again and removes the space and everything in it for everyone. A local node's menu has **Copy to shared space**.
+
+A shared board works like a local one. What other people do appears at once, including a line while it is being drawn. Text files and drawings are saved whole: if someone saves the file you are changing, you are asked whether to load their version or keep yours. Excel cells from both people are kept. A file in a shared space is downloaded instead of opened in another program.
+
+The same server also shows Dharana in a web browser: open its address, sign in with the ID and password, and work in the space from any computer or phone.
+
+Not there yet: changing a space's password and seeing who is in it. Two people cannot type in the same text file letter by letter.
+
+### Running the server
+
+`python server_main.py` starts it. Settings are environment variables:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `PORT` | port to listen on | 8080 |
+| `DHARANA_DATA` | folder that keeps everything | `data` |
+| `DHARANA_INVITE` | code needed to create a space. With none set, nobody can create one | none |
+| `DHARANA_OPEN` | `1` lets anyone who can reach the server create spaces, for a home network | off |
+| `DHARANA_ADDRESS_HEADER` | the header in which the host's proxy puts a visitor's address | none |
+| `DHARANA_MAX_UPLOAD_MB` | biggest file | 25 |
+| `DHARANA_SPACE_MB` | storage per space | 200 |
+| `DHARANA_MAX_SPACES` | number of spaces | 20 |
+| `DHARANA_SECRET` | key for file links, at least 32 characters | made and kept in the data folder |
+
+The `Dockerfile` and `railway.json` host it on Railway with a volume mounted at `/data`. To back up, copy the data folder. Run one copy of the server only.
+
+When it starts, the server's log says who can create spaces and how it finds a visitor's address. A shared space holds at most 5,000 stored files, and a board at most 5,000 items.
+
+## Pick colours from the browser
+Dharana comes with a small extension for Chrome and Edge. It lets you pick any colour you see on a web page and saves it in Dharana's saved colours. Firefox is not supported, because it has no eyedropper.
+
+**Install it once**
+
+1. Open Edge and type `edge://extensions` in the address bar (in Chrome: `chrome://extensions`).
+2. Turn on **Developer mode** (a switch on that page).
+3. Press **Load unpacked**.
+4. Choose the `extension` folder inside the Dharana folder and press **Select folder**.
+5. Press the puzzle-piece button on the toolbar and pin "Dharana colour picker", so its button stays visible.
+
+**Use it**
+
+1. Open a web page and press the Dharana button on the toolbar.
+2. Press **Pick a colour from this page**. The pointer becomes a magnifier.
+3. Click the colour you want. Press Esc to cancel.
+
+The colour appears in Dharana within a few seconds, on the Colours page and beside a drawing. Its tooltip says which site it came from.
+
+If Dharana is closed, the colour is kept in the extension and the button shows how many are waiting. They are sent the next time you open the popup, pick another colour, or start the browser while Dharana is open.
+
+The popup also lists your last colours. Click one to copy its code.
+
+**Good to know**
+
+- The eyedropper does not run on browser pages (settings, new tab), the extension store, PDF files, or pages whose address starts with `http://`. The popup tells you when that happens.
+- The extension talks only to Dharana on this computer. It cannot read your pages, and it sends nothing to the internet.
+- If you move the Dharana folder, remove the extension and load it again from the new place.
+
 ## Not built yet
 
-- Shared nodes with an ID and password, synced live between computers
 - One pen that tidies shapes and reads handwriting by itself
 - An Export button for boards
-- Browser extension that sends picked colours to Dharana
 - Android app
 
 ## For developers
@@ -142,9 +224,14 @@ Deleted things come back with Ctrl + Z while you stay on the same board, and are
   - `ink.py` reads handwriting through the Windows ink recogniser.
   - `preview.py` reads a web page's title, cover picture and whether it is a video.
   - `app.py` has the routes.
+  - `server.py`, `accounts.py` and `hub.py` are the hosted server for shared spaces: each space is the same app over its own folder, behind a sign-in, with a WebSocket that passes changes on. `server_main.py` starts it.
+- `extension/` is the browser extension that picks colours.
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
+  - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
   - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
+  - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
+  - `settings.js`, `themes.js` and `theme-first.js` are Settings and the three themes, and `picker.js` is the "Edit colour" popup.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.
 - Every card, drawing and arrow is one row in the `items` table. A node's bullets are the nodes inside it. A node that holds a file opens the editor for that kind of file.
 

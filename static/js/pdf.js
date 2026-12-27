@@ -9,6 +9,8 @@ const ARROW = '#7a808a';
 function loadImage(address) {
   return new Promise((resolve) => {
     const image = new Image();
+    // A picture from a shared space comes from the server, and may only be painted when asked for like this.
+    image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
     image.onerror = () => resolve(null);
     image.src = address;
@@ -97,6 +99,7 @@ export async function boardPicture() {
     ctx.fillStyle = INK;
     if (item.kind === 'text') {
       const size = item.data.size || 17;
+      ctx.fillStyle = item.data.color || INK;
       ctx.font = `${size}px ${FONT}`;
       wrap(ctx, item.data.text, w - 16).forEach((line, row) => ctx.fillText(line, x + 9, y + 5 + size * (0.2 + row * 1.4)));
       continue;

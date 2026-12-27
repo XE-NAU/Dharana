@@ -1,14 +1,20 @@
+import hashlib
+import http.client
 import io
 import ipaddress
+import json
+import math
 import mimetypes
 import os
 import re
 import shutil
 import socket
+import ssl
 import struct
 import subprocess
 import sys
-import urllib.error
+import threading
+import time
 import urllib.request
 import uuid
 import webbrowser
@@ -25,7 +31,16 @@ MAX_UPLOAD = 500 * 1024 * 1024
 MAX_IMAGE = 30 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 CHUNK = 1024 * 1024
+FETCH_SECONDS = 30
+# When the fetch from the web now running in this thread has to be over.
+fetching = threading.local()
 STORED_NAME = re.compile(r"[0-9a-f]{32}")
+PNG_START = b"\x89PNG\r\n\x1a\n"
+MAX_LAYERS = 20
+MAX_LAYER_BYTES = 8 * MAX_IMAGE
+MAX_LAYER_NAME = 60
+# The layers of a drawing are kept in this file beside its PNG. The dot keeps it from being taken for the picture.
+LAYERS = ".layers.zip"
 UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 RESERVED = {"con", "prn", "aux", "nul"} | {f"{port}{n}" for port in ("com", "lpt") for n in range(1, 10)}
 
@@ -82,12 +97,93 @@ def check_public(url):
     except (socket.gaierror, UnicodeError):
         raise Invalid("That web address could not be found")
     for entry in found:
-        address = ipaddress.ip_address(entry[4][0].split("%")[0])
-        if not address.is_global:
-            raise Invalid("That address is not on the public internet")
+        check_address(entry[4][0])
+
+
+def check_address(text):
+    address = ipaddress.ip_address(text.split("%")[0])
+    address = getattr(address, "ipv4_mapped", None) or address
+    if not address.is_global:
+        raise Invalid("That address is not on the public internet")
+
+
+def too_slow():
+    if time.monotonic() > getattr(fetching, "deadline", math.inf):
+        raise TimeoutError("That web address answers too slowly")
+
+
+def connect_public(host, port, timeout):
+    """Connects to a web address, at a place its name leads to, after checking that every such place is public.
+    The name is looked up only once here, so it cannot lead somewhere else between the check and the connection."""
+    too_slow()
+    try:
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError):
+        raise Invalid("That web address could not be found")
+    for entry in found:
+        check_address(entry[4][0])
+    problem = OSError("That web address could not be reached")
+    for entry in found:
+        try:
+            return socket.create_connection(entry[4][:2], timeout)
+        except OSError as error:
+            problem = error
+    raise problem
+
+
+class Hurried(io.RawIOBase):
+    """What comes in from a web address, given up once the whole fetch has taken too long.
+    Without it an address that sends one byte every few seconds could keep a fetch going for hours."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        too_slow()
+        return self.raw.readinto(buffer)
+
+    def close(self):
+        self.raw.close()
+        super().close()
+
+
+class PublicResponse(http.client.HTTPResponse):
+    def __init__(self, sock, *args, **kwargs):
+        super().__init__(sock, *args, **kwargs)
+        self.fp = io.BufferedReader(Hurried(self.fp.detach()))
+
+
+class PublicHTTP(http.client.HTTPConnection):
+    response_class = PublicResponse
+
+    def connect(self):
+        self.sock = connect_public(self.host, self.port, self.timeout)
+
+
+class PublicHTTPS(http.client.HTTPSConnection):
+    response_class = PublicResponse
+
+    def connect(self):
+        sock = connect_public(self.host, self.port, self.timeout)
+        self.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
+
+
+class PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(PublicHTTP, req)
+
+
+class PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(PublicHTTPS, req)
 
 
 class PublicRedirects(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_public(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -95,9 +191,14 @@ class PublicRedirects(urllib.request.HTTPRedirectHandler):
 
 def open_public(url):
     check_public(url)
-    opener = urllib.request.build_opener(PublicRedirects)
+    handlers = [PublicRedirects]
+    # Through a proxy the computer reached is the proxy itself, so that check is left out.
+    if not urllib.request.getproxies():
+        handlers += [PublicHTTPHandler, PublicHTTPSHandler]
+    opener = urllib.request.build_opener(*handlers)
     agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
     request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept-Language": "en"})
+    fetching.deadline = time.monotonic() + FETCH_SECONDS
     return opener.open(request, timeout=15)
 
 
@@ -227,6 +328,34 @@ def blank_png(width=1280, height=800):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(row * height, 9)) + chunk(b"IEND", b"")
 
 
+def png_size(data):
+    """Reads the width and height out of a PNG picture."""
+    if not data.startswith(PNG_START) or data[12:16] != b"IHDR" or len(data) < 24:
+        raise Invalid("That is not a PNG picture")
+    return struct.unpack(">II", data[16:24])
+
+
+def check_layers(facts, pictures, size):
+    """Makes sure the layers of a drawing fit together before anything is written.
+
+    facts is {"active": number, "layers": [{"name", "visible", "opacity", "paper"}, ...]} with the bottom layer first.
+    pictures holds one PNG for each layer, and each must have the size of the flat picture.
+    """
+    layers = facts["layers"]
+    if not 1 <= len(layers) <= MAX_LAYERS:
+        raise Invalid(f"A drawing has between 1 and {MAX_LAYERS} layers")
+    if len(pictures) != len(layers) or not 0 <= facts["active"] < len(layers):
+        raise Invalid("The layers do not match their pictures")
+    for layer in layers:
+        if not layer["name"].strip() or len(layer["name"]) > MAX_LAYER_NAME or not 0 <= layer["opacity"] <= 1:
+            raise Invalid("A layer has a name or an opacity that cannot be used")
+    if sum(len(picture) for picture in pictures) > MAX_LAYER_BYTES:
+        raise Invalid("The layers are too large to save")
+    for picture in pictures:
+        if png_size(picture) != size:
+            raise Invalid("Every layer must be a PNG picture of the same size as the drawing")
+
+
 BLANK = {"xlsx": blank_xlsx, "pdf": blank_pdf, "txt": bytes, "png": blank_png}
 
 
@@ -258,12 +387,17 @@ class Files:
         home = self.folder / stored
         home.mkdir()
         size = 0
-        with open(home / name, "wb") as out:
-            while chunk := stream.read(CHUNK):
-                size += len(chunk)
-                if size > limit:
-                    break
-                out.write(chunk)
+        try:
+            with open(home / name, "wb") as out:
+                while chunk := stream.read(CHUNK):
+                    size += len(chunk)
+                    if size > limit:
+                        break
+                    out.write(chunk)
+        except Exception:
+            # What was being read broke off part of the way, so the half-written file is not kept.
+            shutil.rmtree(home, ignore_errors=True)
+            raise
         if size > limit:
             shutil.rmtree(home, ignore_errors=True)
             raise Invalid(f"That file is larger than {limit // (1024 * 1024)} MB")
@@ -306,6 +440,50 @@ class Files:
         path.write_bytes(data)
         return len(data)
 
+    def save_drawing(self, stored, picture, facts, pictures):
+        """Saves a drawing: the flat PNG that any program can open, and its layers in one file beside it.
+
+        A fingerprint of the PNG is kept with the layers, to notice later when another program changed the picture.
+        """
+        path = self.editable(stored, ".png")
+        check_layers(facts, pictures, png_size(picture))
+        path.write_bytes(picture)
+        facts = {**facts, "fingerprint": hashlib.sha256(picture).hexdigest()}
+        new = path.parent / (LAYERS + ".new")
+        with zipfile.ZipFile(new, "w") as box:
+            box.writestr("layers.json", json.dumps(facts))
+            for number, layer in enumerate(pictures):
+                box.writestr(f"{number}.png", layer)
+        os.replace(new, path.parent / LAYERS)
+
+    def layers(self, stored):
+        """The layers saved for a drawing, without their pictures, or None when there are none to use.
+
+        When the PNG is no longer the picture the layers were saved with, another program changed it.
+        The old layers are then removed, and the drawing opens as that one picture.
+        """
+        path = self.path_of(stored)
+        kept = path.parent / LAYERS
+        if not kept.exists():
+            return None
+        try:
+            with zipfile.ZipFile(kept) as box:
+                facts = json.loads(box.read("layers.json"))
+            if facts["fingerprint"] == hashlib.sha256(path.read_bytes()).hexdigest():
+                return {"active": facts["active"], "layers": facts["layers"]}
+        except (OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError):
+            pass
+        kept.unlink(missing_ok=True)
+        return None
+
+    def layer_picture(self, stored, number):
+        """The PNG of one saved layer. Number 0 is the bottom layer."""
+        try:
+            with zipfile.ZipFile(self.path_of(stored).parent / LAYERS) as box:
+                return box.read(f"{number}.png")
+        except (OSError, zipfile.BadZipFile, KeyError):
+            raise NotFound("Layer not found")
+
     def fetch_image(self, url):
         try:
             with open_public(url) as response:
@@ -314,7 +492,7 @@ class Files:
                     raise Invalid("That address is not an image")
                 name = Path(unquote(urlsplit(url).path)).stem or "image"
                 return self.save(response, name[:80] + extension, MAX_IMAGE)
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (OSError, http.client.HTTPException):
             raise Invalid("The image could not be downloaded")
 
     def remove(self, names):

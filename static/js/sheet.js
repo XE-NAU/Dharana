@@ -227,7 +227,7 @@ document.getElementById('sheet-outside').addEventListener('click', async () => {
   if (book) api.openFile(book.id, 'default').catch((error) => toast(error.message));
 });
 
-async function load(id, sheet) {
+async function load(id, sheet, at = { row: 0, col: 0 }) {
   const found = await api.readSheet(id, sheet);
   const typed = new Map();
   let widest = 0;
@@ -261,10 +261,26 @@ async function load(id, sheet) {
     }
   }
   build();
-  goTo(0, 0);
+  goTo(at.row, at.col);
   status.textContent = '';
   scroll.focus();
   if (found.cut) toast('This sheet is bigger than Dharana shows. Only the first 500 rows and 52 columns are here.');
+}
+
+// Reads the sheet again after someone else in a shared space saved it. Cells changed here are saved first, so
+// both people's cells are kept. While a cell is being typed in it answers false, unless force is true.
+export async function reload(force = false) {
+  if (!book) return true;
+  if (editor && !force) return false;
+  stopEditing(true);
+  await save();
+  if (!book) return true;
+  try {
+    await load(book.id, book.sheet, book.at);
+  } catch (error) {
+    toast(error.message);
+  }
+  return true;
 }
 
 export async function close() {

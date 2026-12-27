@@ -41,7 +41,7 @@ function setLook(change) {
 }
 
 async function save() {
-  if (!page?.dirty) return;
+  if (!page?.dirty || page.waiting) return;
   const { id } = page;
   clearTimeout(page.timer);
   page.dirty = false;
@@ -118,8 +118,37 @@ window.addEventListener('focus', async () => {
   if (now !== text.value) text.value = now;
 });
 
+// Shows the file as someone else in a shared space saved it. With unsaved changes here it answers false and
+// holds back saving, so nothing of theirs is lost before the user has chosen: reload(true) or keep().
+export async function reload(force = false) {
+  if (!page) return true;
+  if (page.dirty && !force) {
+    page.waiting = true;
+    return false;
+  }
+  const { id } = page;
+  clearTimeout(page.timer);
+  page.dirty = false;
+  page.waiting = false;
+  const fresh = await api.readText(id).catch(() => null);
+  if (!fresh || page?.id !== id || page.dirty) return true;
+  const now = fresh.text.replace(/\r\n/g, '\n');
+  if (now === text.value) return true;
+  const at = Math.min(text.selectionStart, now.length);
+  text.value = now;
+  text.setSelectionRange(at, at);
+  status.textContent = '';
+  return true;
+}
+
+// Saves what was typed here over what someone else saved.
+export function keep() {
+  if (page) page.waiting = false;
+  return save();
+}
+
 export async function close() {
-  const leaving = save();
+  const leaving = keep();
   page = null;
   await leaving;
 }

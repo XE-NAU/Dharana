@@ -1,8 +1,8 @@
-import { api, fileUrl } from './api.js';
+import { api, fileUrl, isShared } from './api.js';
 import { change, create, handlers, here, listeners, record, refresh, remove, select, state } from './canvas.js';
 import { pageKind } from './cards.js';
 import { asUrl, formatTime, isVideo, parseTime, parseVideo, shortUrl, videoTitle, videoUrl } from './links.js';
-import { ask, el, showMenu, toast } from './ui.js';
+import { ask, el, showMenu, sideMenu, toast } from './ui.js';
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i;
 const world = document.getElementById('world');
@@ -272,12 +272,15 @@ async function addBullet(parentId, data) {
   );
   const step = { id: item.id, title: data.title, done: false, type: pageKind(data), name: data.name || '' };
   state.steps[parentId] = [...(state.steps[parentId] || []), step];
-  const typed = state.elements.get(parentId)?.querySelector('.add')?.value || '';
+  const old = state.elements.get(parentId)?.querySelector('.add');
+  const typed = old?.value || '';
+  // Only a box that was being typed in gets the keyboard back, so a pick from the list does not reopen the list.
+  const typing = Boolean(old) && document.activeElement === old;
   refresh(parentId);
   const input = state.elements.get(parentId)?.querySelector('.add');
   if (input) {
     input.value = typed;
-    input.focus();
+    if (typing) input.focus();
   }
 }
 
@@ -314,8 +317,9 @@ async function makeBullet(parentId, kind, noun, typed) {
   }
 }
 
-function moreSteps(parentId, button, input) {
-  const rect = button.getBoundingClientRect();
+// The list of kinds a bullet can be, shown beside the "Add bullet" row of a node.
+function moreSteps(parentId, row, input) {
+  if (state.tool !== 'select') return;
   const entries = NEW_BULLETS.map(([kind, label, noun]) => ({
     label,
     run: () => {
@@ -324,7 +328,7 @@ function moreSteps(parentId, button, input) {
       makeBullet(parentId, kind, noun, typed);
     },
   }));
-  showMenu(rect.left, rect.bottom + 2, entries, button);
+  sideMenu(row, entries);
 }
 
 async function renameStep(parentId, step) {
@@ -359,9 +363,12 @@ export function stepMenu(parentId, stepId) {
   if (!step) return [];
   const entries = [];
   const inApp = ['text', 'sheet', 'paint'].includes(step.type);
-  if (step.type !== 'plan') entries.push({ label: step.type === 'file' ? 'Open file' : 'Open', run: () => openStep(parentId, stepId) });
-  if (inApp) entries.push({ label: 'Open in another program', run: () => openStep(parentId, stepId, 'default') });
-  if (step.type === 'text') entries.push({ label: 'Open in Notepad', run: () => openStep(parentId, stepId, 'notepad') });
+  // A file in a shared space cannot be opened in a program on this PC, so it is downloaded instead.
+  const shared = isShared(step.id);
+  const outside = shared ? 'Download' : 'Open file';
+  if (step.type !== 'plan') entries.push({ label: step.type === 'file' ? outside : 'Open', run: () => openStep(parentId, stepId) });
+  if (inApp) entries.push({ label: shared ? 'Download' : 'Open in another program', run: () => openStep(parentId, stepId, 'default') });
+  if (step.type === 'text' && !shared) entries.push({ label: 'Open in Notepad', run: () => openStep(parentId, stepId, 'notepad') });
   entries.push({ label: 'Rename', run: () => renameStep(parentId, step) });
   entries.push({ label: 'Delete', run: () => removeStep(parentId, stepId), danger: true });
   return entries;
@@ -375,17 +382,18 @@ export function itemMenu(item) {
   const page = type ? pageKind(item.data) : null;
   const holdsFile = type === 'file' || type === 'text';
   const inApp = ['text', 'sheet', 'paint'].includes(page);
+  const shared = isShared(item.id);
 
   if (type === 'board' || type === 'draw' || (inApp && item.data.file)) add('Open', () => openItem(item));
-  if (page === 'file' && item.data.file) add('Open file', () => openItem(item));
-  if (inApp && item.data.file) add('Open in another program', () => openItem(item, 'default'));
-  if (page === 'text' && item.data.file) add('Open in Notepad', () => openItem(item, 'notepad'));
+  if (page === 'file' && item.data.file) add(shared ? 'Download' : 'Open file', () => openItem(item));
+  if (inApp && item.data.file) add(shared ? 'Download' : 'Open in another program', () => openItem(item, 'default'));
+  if (page === 'text' && item.data.file && !shared) add('Open in Notepad', () => openItem(item, 'notepad'));
   if (holdsFile) add(item.data.file ? 'Choose another file' : 'Choose a file', () => pickFile(item.id));
   if (type) {
     add('Rename', () => edit(item.id));
     add(done ? 'Mark as not done' : 'Mark as done', () => change(item.id, { data: { done: !done } }));
   }
-  if (item.kind === 'image') add('Open image', () => openItem(item));
+  if (item.kind === 'image') add(shared ? 'Download' : 'Open image', () => openItem(item));
   if (item.kind === 'video') {
     add('Open video', () => openItem(item));
     if (item.data.video) add('Set start time', () => setStart(item.id));
@@ -457,7 +465,9 @@ export async function addLink(address, at) {
       await create({ kind: 'link', x: Math.round(at.x - 125), y: Math.round(at.y - 30), data }, where);
       return;
     }
-    if (page.image) data.file = (await api.fetchImage(page.image).catch(() => ({}))).file;
+    const cover = page.image ? await api.fetchImage(page.image).catch(() => ({})) : {};
+    data.file = cover.file;
+    data.key = cover.key;
     await create({ kind: 'video', x: Math.round(at.x - 145), y: Math.round(at.y - 110), data }, where);
   } catch (error) {
     toast(error.message);
@@ -501,6 +511,7 @@ async function addStill(picture, at, parentId) {
   try {
     const fetched = typeof picture === 'string' ? await api.fetchImage(picture) : null;
     const image = new Image();
+    image.crossOrigin = 'anonymous';
     image.src = fetched ? fileUrl(fetched) : URL.createObjectURL(picture);
     await image.decode();
     const frame = document.createElement('canvas');

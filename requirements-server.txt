@@ -1,0 +1,10 @@
+# What the hosted server needs (server_main.py). The desktop app uses requirements.txt instead.
+# These are the versions the server was tested with.
+fastapi==0.168.5
+starlette==1.11.2
+uvicorn==0.58.0
+websockets==17.4
+python-multipart==0.0.37
+openpyxl==3.1.5
+# openpyxl reads Excel files with this when it is there, and it refuses XML that grows out of nothing.
+defusedxml==0.7.1

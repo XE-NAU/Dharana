@@ -5,8 +5,9 @@ import {
   select, showAll, state, strokePath, svg, toWorld, undo, zoomAt,
 } from './canvas.js';
 import { watchColors } from './colors.js';
+import { openPicker } from './picker.js';
 import { tidy } from './shapes.js';
-import { toolFor } from './shortcuts.js';
+import { keyFor, toolFor, watchKeys } from './shortcuts.js';
 import { el, showMenu, toast } from './ui.js';
 
 const PEN_COLORS = ['#1f2328', '#8a8f98', '#b3261e', '#2b6cb0', '#2f855a', '#b7791f'];
@@ -19,6 +20,14 @@ const PEN_MODES = [
 const READ_AFTER = 1100;
 const PEN_KEY = 'dharana.pen';
 const TOOL_NAMES = ['select', 'node', 'text', 'draw', 'erase', 'connect'];
+const TOOL_TITLES = {
+  select: 'Select and move',
+  node: 'Add a node',
+  text: 'Write text',
+  draw: 'Draw',
+  erase: 'Erase drawings',
+  connect: 'Connect two cards',
+};
 const TIPS = {
   select: 'Drag empty space to move around \u00b7 Double-click to add a node \u00b7 Ctrl + scroll to zoom',
   node: 'Click where the new node should go',
@@ -53,14 +62,17 @@ export function setTool(name) {
   if (writing.length) readWriting();
   state.tool = name;
   for (const tool of TOOL_NAMES) viewport.classList.toggle(`tool-${tool}`, tool === name);
-  for (const button of dock.children) button.classList.toggle('on', button.dataset.tool === name);
+  for (const button of dock.children) {
+    button.classList.toggle('on', button.dataset.tool === name);
+    button.setAttribute('aria-pressed', String(button.dataset.tool === name));
+  }
   pens.hidden = name !== 'draw';
   listeners.selection();
   tip.textContent = name === 'select' && freeform() ? TIPS.select.replace('add a node', 'write') : TIPS[name];
 }
 
 function isControl(target) {
-  return Boolean(target.closest('input, textarea, button, a, .editing, #dock, #pens, #welcome'));
+  return Boolean(target.closest('input, textarea, button, a, .editing, #dock, #pens'));
 }
 
 function typing() {
@@ -175,6 +187,7 @@ window.addEventListener('pointermove', (event) => {
     if (gap < 2) return;
     drag.points.push(round(point.x), round(point.y));
     drag.path.setAttribute('d', strokePath(drag.points));
+    listeners.drawing(drag.path, drag.points);
   }
 });
 
@@ -432,23 +445,28 @@ viewport.addEventListener('drop', (event) => {
 });
 
 function markPens() {
-  for (const button of pens.querySelectorAll('button')) {
+  for (const button of pens.querySelectorAll('[data-pick]')) {
     const on = [pen.color, String(pen.width), pen.mode].includes(button.dataset.pick);
     button.classList.toggle('on', on);
   }
+  // The "more colours" swatch stands for any pen colour that has no swatch of its own.
+  moreColours.classList.toggle('on', !pens.querySelector('.pen-colour.on'));
+  if (pen.custom) moreColours.style.setProperty('--custom', pen.custom);
 }
 
-function penButton(title, pick, value) {
-  const button = el('button');
+function setPen(pick, value) {
+  if (writing.length) readWriting();
+  pen[pick] = value;
+  localStorage.setItem(PEN_KEY, JSON.stringify(pen));
+  markPens();
+}
+
+function penButton(title, pick, value, className) {
+  const button = el('button', className);
   button.type = 'button';
   button.title = title;
   button.dataset.pick = value;
-  button.addEventListener('click', () => {
-    if (writing.length) readWriting();
-    pen[pick] = pick === 'width' ? Number(value) : value;
-    localStorage.setItem(PEN_KEY, JSON.stringify(pen));
-    markPens();
-  });
+  button.addEventListener('click', () => setPen(pick, pick === 'width' ? Number(value) : value));
   return button;
 }
 
@@ -460,49 +478,84 @@ function dot(size, color) {
   return mark;
 }
 
-for (const [mode, label, title] of PEN_MODES) {
-  const button = penButton(title, 'mode', mode);
-  button.className = 'mode';
-  button.textContent = label;
-  pens.append(button);
-}
-pens.append(el('span', 'gap'));
-for (const color of PEN_COLORS) {
-  const button = penButton('Pen colour', 'color', color);
-  button.append(dot(14, color));
-  pens.append(button);
-}
-pens.append(el('span', 'gap'));
-for (const width of PEN_WIDTHS) {
-  const button = penButton('Pen thickness', 'width', String(width));
-  button.append(dot(width + 3));
-  pens.append(button);
+function colourButton(title, color) {
+  const button = penButton(title, 'color', color, 'pen-colour');
+  button.append(dot(16, color));
+  return button;
 }
 
-const savedPens = el('div', 'saved-pens');
-pens.append(el('span', 'gap'), savedPens);
+const modeRow = el('div', 'pen-modes');
+for (const [mode, label, title] of PEN_MODES) {
+  const button = penButton(title, 'mode', mode, 'mode');
+  button.textContent = label;
+  modeRow.append(button);
+}
+
+// Any colour at all: the popup sets the pen colour, and the last one chosen is kept in this swatch.
+const moreColours = el('button', 'more-colours');
+moreColours.type = 'button';
+moreColours.title = 'More colours';
+moreColours.append(dot(20));
+moreColours.addEventListener('click', () => {
+  if (pen.custom) setPen('color', pen.custom);
+  openPicker({
+    anchor: moreColours,
+    under: true,
+    color: pen.color,
+    onChange: (color) => {
+      pen.custom = color;
+      setPen('color', color);
+    },
+  });
+});
+
+const colourRow = el('div', 'pen-row');
+for (const color of PEN_COLORS) colourRow.append(colourButton('Pen colour', color));
+colourRow.append(moreColours);
+
+const widthRow = el('div', 'pen-row');
+for (const width of PEN_WIDTHS) {
+  const button = penButton('Pen thickness', 'width', String(width), 'pen-width');
+  button.append(dot(width + 3));
+  widthRow.append(button);
+}
+
+const savedLabel = el('div', 'pen-label', 'Saved colours');
+const savedPens = el('div', 'pen-row saved-pens');
+pens.append(modeRow, el('div', 'pen-label', 'Colour'), colourRow, el('div', 'pen-label', 'Thickness'), widthRow, savedLabel, savedPens);
 
 // Colours saved on the Colours page can be used as pen colours too.
 watchColors((library) => {
   const codes = [...library.saved.map((saved) => saved.hex), ...library.palettes.flatMap((entry) => entry.colors)];
-  savedPens.replaceChildren();
-  for (const color of [...new Set(codes)].filter((code) => !PEN_COLORS.includes(code)).slice(0, 28)) {
-    const button = penButton('Saved colour', 'color', color);
-    button.append(dot(14, color));
-    savedPens.append(button);
-  }
+  const extra = [...new Set(codes)].filter((code) => !PEN_COLORS.includes(code)).slice(0, 28);
+  savedPens.replaceChildren(...extra.map((color) => colourButton('Saved colour', color)));
+  savedLabel.hidden = !extra.length;
   markPens();
 });
 
-// Space, Enter and letter keys belong to the board, so a clicked button must not keep the keyboard.
+// Space, Enter and letter keys belong to the board, so a button clicked with the mouse must not keep the keyboard.
+// A button pressed from the keyboard (detail is 0) keeps it, so Tab can carry on from there.
 document.addEventListener(
   'click',
   (event) => {
     const button = event.target.closest('button');
-    if (button && !button.closest('dialog, .editing')) button.blur();
+    if (button && event.detail && !button.closest('dialog, .editing, .picker, #settings')) button.blur();
   },
   true,
 );
+
+// Each tool's tooltip and key cap show its shortcut, also after it is changed in Settings.
+function nameTools() {
+  for (const button of dock.children) {
+    const key = keyFor(`board.${button.dataset.tool}`).toUpperCase();
+    const title = TOOL_TITLES[button.dataset.tool];
+    button.title = key ? `${title} (${key})` : title;
+    button.querySelector('kbd').textContent = key;
+  }
+}
+
+nameTools();
+watchKeys(nameTools);
 
 for (const button of dock.children) button.addEventListener('click', () => setTool(button.dataset.tool));
 document.getElementById('show-all').addEventListener('click', showAll);

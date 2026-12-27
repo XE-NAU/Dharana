@@ -1,6 +1,8 @@
 import { api } from './api.js';
 import { change, watchColors } from './colors.js';
 import { RULES, extractPalette, harmony, hexToHsv, hsvToHex, recolour, resize } from './harmony.js';
+import { icon } from './icons.js';
+import { openPicker } from './picker.js';
 import { el, showMenu, toast } from './ui.js';
 
 const SIZE = 300;
@@ -82,14 +84,31 @@ function readable(colour) {
   return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? '#0f172a' : '#ffffff';
 }
 
-function showStrips() {
+async function copyCode(index) {
+  const code = hsvToHex(palette.colours[index]).toUpperCase();
+  try {
+    await navigator.clipboard.writeText(code);
+    toast(`Copied ${code}.`);
+  } catch {
+    toast('The code could not be copied. Select it under the colour and press Ctrl + C.');
+  }
+}
+
+function stripButton(picture, title, run) {
+  const button = el('button');
+  button.type = 'button';
+  button.title = title;
+  button.append(icon(picture));
+  button.addEventListener('click', run);
+  return button;
+}
+
+// One strip per colour: its code to type over, a button for the "Edit colour" popup and one to copy the code.
+function buildStrips() {
   stripBox.replaceChildren();
   palette.colours.forEach((colour, index) => {
-    const strip = el('div', index === palette.selected ? 'strip on' : 'strip');
-    strip.style.background = hsvToHex(colour);
-    strip.style.color = readable(colour);
+    const strip = el('div', 'strip');
     const code = el('input');
-    code.value = hsvToHex(colour).toUpperCase();
     code.maxLength = 7;
     code.spellcheck = false;
     code.title = 'Type a colour code';
@@ -103,8 +122,28 @@ function showStrips() {
       palette.selected = index;
       show();
     });
-    strip.append(code);
+    const edit = stripButton('pencil', 'Edit colour', () => {
+      const start = hsvToHex(palette.colours[index]);
+      openPicker({ anchor: strip, color: start, onChange: (hex) => setColour(index, hexToHsv(hex)) });
+    });
+    const tools = el('div', 'strip-tools');
+    tools.append(edit, stripButton('copy', 'Copy code', () => copyCode(index)));
+    strip.append(tools, code);
     stripBox.append(strip);
+  });
+}
+
+// The strips are kept and only recoloured, so a strip stays in place while its colour is being edited.
+function showStrips() {
+  if (stripBox.children.length !== palette.colours.length) buildStrips();
+  stripBox.classList.toggle('many', palette.colours.length > 6);
+  palette.colours.forEach((colour, index) => {
+    const strip = stripBox.children[index];
+    const code = strip.querySelector('input');
+    strip.classList.toggle('on', index === palette.selected);
+    strip.style.background = hsvToHex(colour);
+    strip.style.color = readable(colour);
+    if (document.activeElement !== code) code.value = hsvToHex(colour).toUpperCase();
   });
 }
 
@@ -276,9 +315,9 @@ function exportCodes() {
 
 document.getElementById('studio-export').addEventListener('click', (event) => {
   const rect = event.currentTarget.getBoundingClientRect();
-  showMenu(rect.left, rect.top - 84, [
-    { label: 'Picture of the palette (.png)', run: exportPicture },
-    { label: 'List of colour codes (.txt)', run: exportCodes },
+  showMenu(rect.left, rect.top - 88, [
+    { label: 'Picture of the palette (.png)', icon: 'image', run: exportPicture },
+    { label: 'List of colour codes (.txt)', icon: 'txt', run: exportCodes },
   ]);
 });
 
@@ -300,9 +339,12 @@ watchColors((now) => {
   library = now;
   savedBox.replaceChildren();
   for (const saved of now.saved) {
-    const from = saved.source ? `, saved from the ${saved.source}` : '';
+    const from = saved.source ? `, picked from ${saved.source}` : '';
     const use = () => setColour(palette.selected, hexToHsv(saved.hex));
-    savedBox.append(swatch(saved.hex, `${saved.hex}${from}. Click to use, right-click to remove.`, use, () => change(api.deleteColor(saved.id))));
+    const button = swatch(saved.hex, `${saved.hex}${from}. Click to use, right-click to remove.`, use, () => change(api.deleteColor(saved.id)));
+    // A colour picked on a web page is round, as it is beside a drawing.
+    if (saved.source) button.classList.add('from-browser');
+    savedBox.append(button);
   }
   if (!now.saved.length) savedBox.append(el('span', 'none', 'Select a colour and press "Save this colour".'));
 
@@ -312,8 +354,10 @@ watchColors((now) => {
     row.title = 'Click to open this palette';
     const bar = el('div', 'bar');
     for (const code of entry.colors) bar.append(Object.assign(el('span'), { style: `background:${code}` }));
-    const remove = el('button', '', 'Delete');
+    const remove = el('button', 'tool');
     remove.type = 'button';
+    remove.title = `Delete the palette "${entry.name}"`;
+    remove.append(icon('trash'));
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
       change(api.deletePalette(entry.id));
@@ -325,7 +369,7 @@ watchColors((now) => {
     });
     paletteBox.append(row);
   }
-  if (!now.palettes.length) paletteBox.append(el('span', 'none', 'Palettes you save are listed here.'));
+  if (!now.palettes.length) paletteBox.append(el('span', 'none', 'No palettes yet. Name this one and press "Save palette" to keep it.'));
 });
 
 export function openStudio() {
