@@ -32,7 +32,7 @@ export async function open(id, node) {
     // Each PDF gets a frame of its own. Loading a second file into a used frame would add a step to Back.
     mine.frame = document.createElement('iframe');
     mine.frame.id = 'reader-frame';
-    mine.frame.title = 'PDF';
+    mine.frame.setAttribute('aria-label', 'PDF');
     mine.frame.src = mine.address;
     section.append(mine.frame);
   } catch {
