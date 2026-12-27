@@ -1,13 +1,14 @@
 import { addFiles, addLink, setOpenNode } from './actions.js';
 import { api } from './api.js';
 import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
-import { createColors, loadColors } from './colors.js';
-import { setPenColor, setTool } from './input.js';
+import { loadColors } from './colors.js';
+import { setTool } from './input.js';
 import { asUrl } from './links.js';
 import * as paint from './paint.js';
 import { boardPicture } from './pdf.js';
 import './props.js';
 import * as sheet from './sheet.js';
+import { closeStudio, openStudio } from './studio.js';
 import * as text from './text.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
@@ -22,7 +23,6 @@ const hint = document.getElementById('hint');
 const tip = document.getElementById('tip');
 const zoomer = document.getElementById('zoomer');
 const fileInput = document.getElementById('file-input');
-const colorsDialog = document.getElementById('colors-dialog');
 
 // Pages that open in place of the board, by the kind of file the node holds.
 const PAGES = {
@@ -36,7 +36,11 @@ const HINTS = {
   draw: 'Drag to draw. Use Shape for perfect lines and circles, or Write to turn handwriting into text.',
 };
 
+// The Colours page has its own address, so Back and Forward work with it like any other page.
+const STUDIO = '~colours';
+
 let roots = [];
+let lastRoot = null;
 let placed = 0;
 let trail = [];
 let board = null;
@@ -103,6 +107,19 @@ function showPage(kind, id, node) {
   panel.hidden = Boolean(PAGES[kind]);
 }
 
+function showStudio() {
+  clearCanvas();
+  board = null;
+  trail = [];
+  showPage(null);
+  viewport.hidden = true;
+  panel.hidden = true;
+  welcome.hidden = true;
+  crumbs.replaceChildren(el('span', 'here', 'Colours'));
+  document.title = 'Colours - Dharana';
+  openStudio();
+}
+
 function showEmpty() {
   clearCanvas();
   board = null;
@@ -119,7 +136,8 @@ function showEmpty() {
 function showBoard(data) {
   board = data.board;
   trail = [{ label: data.notebook.name, node: null }];
-  for (const part of data.path) trail.push({ label: part.title || 'Untitled', node: part.id });
+  for (const part of data.path) trail.push({ label: part.title || 'Untitled', node: part.id, kind: part.type });
+  lastRoot = data.notebook.id;
   const here = trail[trail.length - 1];
 
   welcome.hidden = true;
@@ -137,6 +155,10 @@ function showBoard(data) {
       crumbs.append(el('span', 'here', part.label));
       return;
     }
+    if (part.kind === 'plan') {
+      crumbs.append(el('span', 'plain', part.label));
+      return;
+    }
     const link = el('a', '', part.label);
     link.href = address(data.notebook.id, part.node);
     link.draggable = false;
@@ -148,6 +170,11 @@ function showBoard(data) {
 async function load() {
   const { root, node } = route();
   renderRoots();
+  if (root === STUDIO) {
+    showStudio();
+    return;
+  }
+  closeStudio();
   if (!root) {
     if (roots.length) location.replace(address(roots[0].id));
     else showEmpty();
@@ -155,7 +182,14 @@ async function load() {
   }
   try {
     const data = await showCanvas(root, node);
-    if (data) showBoard(data);
+    if (!data) return;
+    if (node && data.board === 'plan') {
+      // A node card has no board of its own: go to the nearest whiteboard above it, or the top board.
+      const above = data.path.slice(0, -1).reverse().find((part) => part.type === 'board' || part.type === 'draw');
+      location.replace(address(root, above?.id));
+      return;
+    }
+    showBoard(data);
   } catch (error) {
     toast(error.message);
     if (error.status !== 404) return;
@@ -268,15 +302,10 @@ function menuEntries(name) {
   return entries;
 }
 
-createColors(document.getElementById('colors-host'), setPenColor);
-document.getElementById('colors-close').addEventListener('click', () => colorsDialog.close());
-
-// The colours panel floats over the board and stays open, so colours can be picked while working.
 for (const button of document.querySelectorAll('#menubar button')) {
   button.addEventListener('click', () => {
     if (button.dataset.menu === 'colors') {
-      if (colorsDialog.open) colorsDialog.close();
-      else colorsDialog.show();
+      location.hash = address(STUDIO);
       return;
     }
     const rect = button.getBoundingClientRect();
@@ -284,6 +313,12 @@ for (const button of document.querySelectorAll('#menubar button')) {
   });
 }
 
+document.getElementById('nav-back').addEventListener('click', () => history.back());
+document.getElementById('nav-forward').addEventListener('click', () => history.forward());
+document.getElementById('nav-home').addEventListener('click', () => {
+  const { root } = route();
+  go(root && root !== STUDIO ? root : lastRoot || roots[0]?.id);
+});
 document.getElementById('new-root').addEventListener('click', newRoot);
 document.getElementById('first-root').addEventListener('click', newRoot);
 fileInput.addEventListener('change', () => {

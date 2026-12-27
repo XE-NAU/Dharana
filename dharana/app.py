@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .files import MAX_IMAGE, Files, launch, picture_pdf, safe_name
+from .files import MAX_IMAGE, Files, export_file, launch, picture_pdf, safe_name
 from .ink import read_handwriting
 from .preview import preview
 from .sheets import read_sheet, write_cells
@@ -94,9 +94,14 @@ class PaletteIn(BaseModel):
     colors: list[str]
 
 
-def create_app(data_dir, launch=launch):
+class DiscardIn(BaseModel):
+    file: str
+
+
+def create_app(data_dir, launch=launch, downloads=None):
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
+    downloads = Path(downloads) if downloads else Path.home() / "Downloads"
     static = static_folder()
     store = Store(data_dir / "dharana.db")
     files = Files(data_dir / "files")
@@ -199,6 +204,22 @@ def create_app(data_dir, launch=launch):
         size = files.write_text(store.file_of(item_id), body.text)
         store.update_item(item_id, {"data": {"size": size}})
         return {"size": size}
+
+    @app.post("/api/export")
+    def export(file: UploadFile, name: str = Form()):
+        data = file.file.read(MAX_IMAGE + 1)
+        if len(data) > MAX_IMAGE:
+            raise Invalid("That is too large to export")
+        saved = export_file(downloads, name, data)
+        launch(saved, "show")
+        return {"name": saved.name, "folder": str(saved.parent)}
+
+    @app.post("/api/discard")
+    def discard(body: DiscardIn):
+        # Only files that nothing on a board points to are removed.
+        if not store.uses_file(body.file):
+            files.remove([body.file])
+        return {"ok": True}
 
     @app.get("/api/sheet/{item_id}")
     def get_sheet(item_id: str, sheet: str | None = None):

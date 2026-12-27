@@ -50,6 +50,13 @@ export const api = {
     form.append('file', picture, 'drawing.png');
     return call('PUT', `/api/paint/${itemId}`, form);
   },
+  exportFile: (file, name) => {
+    const form = new FormData();
+    form.append('file', file, 'export');
+    form.append('name', name);
+    return call('POST', '/api/export', form);
+  },
+  discard: (file) => call('POST', '/api/discard', { file }),
   colors: () => call('GET', '/api/colors'),
   saveColor: (hex) => call('POST', '/api/colors', { id: crypto.randomUUID(), hex }),
   deleteColor: (id) => call('DELETE', `/api/colors/${id}`),

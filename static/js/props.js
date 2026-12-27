@@ -1,10 +1,12 @@
 import { itemMenu } from './actions.js';
-import { listeners, state } from './canvas.js';
+import { change, listeners, state } from './canvas.js';
 import { pageKind } from './cards.js';
 import { formatSize, hostName } from './links.js';
 import { el } from './ui.js';
 
 const box = document.getElementById('props');
+const TEXT_SIZES = [12, 14, 17, 20, 24, 32, 40, 48, 64];
+const NODE_SIZES = [12, 14, 16, 18, 20, 24];
 const NAMES = {
   plan: 'Node',
   board: 'Whiteboard',
@@ -33,6 +35,16 @@ function facts(item, kind) {
   return [];
 }
 
+function sizeRow(sizes, current, onPick) {
+  const row = el('label', 'prop');
+  const choice = el('select');
+  for (const size of [...new Set([...sizes, current])].sort((a, b) => a - b)) choice.append(new Option(String(size), String(size)));
+  choice.value = String(current);
+  choice.addEventListener('change', () => onPick(Number(choice.value)));
+  row.append(el('span', '', 'Text size'), choice);
+  return row;
+}
+
 // Shows what is selected, with the things that can be done to it.
 function showProps() {
   const item = state.items.get(state.selected);
@@ -48,6 +60,8 @@ function showProps() {
   box.append(el('div', 'kind', NAMES[kind] || kind));
   if (name) box.append(el('div', 'name', name.length > 80 ? `${name.slice(0, 80)}...` : name));
   for (const fact of facts(item, kind)) if (fact) box.append(el('p', 'fact', fact));
+  if (item.kind === 'text') box.append(sizeRow(TEXT_SIZES, item.data.size || 17, (size) => change(item.id, { data: { size } })));
+  if (item.kind === 'node') box.append(sizeRow(NODE_SIZES, item.data.fontSize || 14, (fontSize) => change(item.id, { data: { fontSize } })));
 
   const does = el('div', 'does');
   for (const entry of itemMenu(item)) {

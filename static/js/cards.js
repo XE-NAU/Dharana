@@ -3,12 +3,6 @@ import { icon, iconFor } from './icons.js';
 import { asUrl, formatSize, formatTime, hostName, shortUrl, thumbUrl } from './links.js';
 import { el } from './ui.js';
 
-export const TYPES = [
-  ['plan', 'Steps'],
-  ['board', 'Whiteboard'],
-  ['file', 'File'],
-];
-
 const EDITORS = { '.txt': 'text', '.xlsx': 'sheet', '.png': 'paint' };
 
 // What opens for a node: a board of its type, or the editor for the kind of file it holds.
@@ -86,6 +80,11 @@ function nodeCard(box, item, steps, on) {
   const type = item.data.type || 'plan';
   box.classList.add(type);
   box.classList.toggle('done', Boolean(item.data.done));
+  // A node's text size scales the whole card, so longer lines still fit.
+  if (item.data.fontSize) {
+    box.style.fontSize = `${item.data.fontSize}px`;
+    box.style.width = `${Math.round((272 * item.data.fontSize) / 14)}px`;
+  }
 
   const head = el('div', 'head');
   const check = checkbox(Boolean(item.data.done), (done) => on.toggle(item.id, done));
@@ -94,13 +93,6 @@ function nodeCard(box, item, steps, on) {
   if (type === 'plan' && steps.length) {
     const finished = steps.filter((step) => step.done).length;
     head.append(el('span', 'count', `${finished}/${steps.length}`));
-  }
-  if (type === 'plan') {
-    const open = el('button', 'open', '\u203a');
-    open.type = 'button';
-    open.title = 'Open as a board';
-    open.addEventListener('click', () => on.open(item.id));
-    head.append(open);
   }
   box.append(head);
   if (item.data.subtitle) box.append(el('div', 'content', item.data.subtitle));
@@ -175,6 +167,7 @@ export function fillCard(box, item, steps, on) {
   box.style.left = `${item.x}px`;
   box.style.top = `${item.y}px`;
   box.style.width = '';
+  box.style.fontSize = '';
   box.title = '';
   box.replaceChildren();
   cards[item.kind](box, item, steps, on);

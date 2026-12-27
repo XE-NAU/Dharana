@@ -4,6 +4,7 @@ import {
   applyView, centre, create, drawEdges, edgeLine, edgeStart, here, isPage, listeners, markAt, pathOf, redo, remove, save,
   select, showAll, state, strokePath, svg, toWorld, undo, zoomAt,
 } from './canvas.js';
+import { watchColors } from './colors.js';
 import { tidy } from './shapes.js';
 import { el, showMenu, toast } from './ui.js';
 
@@ -406,14 +407,8 @@ viewport.addEventListener('drop', (event) => {
   if (!active()) return;
   const card = event.target.closest('.item.node.plan');
   const parentId = card && state.items.has(card.dataset.id) ? card.dataset.id : undefined;
-  addDropped(event.dataTransfer, toWorld(event), parentId);
+  addDropped(event.dataTransfer, toWorld(event), parentId, { x: event.clientX, y: event.clientY });
 });
-
-export function setPenColor(color) {
-  pen.color = color;
-  localStorage.setItem(PEN_KEY, JSON.stringify(pen));
-  markPens();
-}
 
 function markPens() {
   for (const button of pens.querySelectorAll('button')) {
@@ -462,7 +457,21 @@ for (const width of PEN_WIDTHS) {
   button.append(dot(width + 3));
   pens.append(button);
 }
-markPens();
+
+const savedPens = el('div', 'saved-pens');
+pens.append(el('span', 'gap'), savedPens);
+
+// Colours saved on the Colours page can be used as pen colours too.
+watchColors((library) => {
+  const codes = [...library.saved.map((saved) => saved.hex), ...library.palettes.flatMap((entry) => entry.colors)];
+  savedPens.replaceChildren();
+  for (const color of [...new Set(codes)].filter((code) => !PEN_COLORS.includes(code)).slice(0, 28)) {
+    const button = penButton('Saved colour', 'color', color);
+    button.append(dot(14, color));
+    savedPens.append(button);
+  }
+  markPens();
+});
 
 // Space, Enter and letter keys belong to the board, so a clicked button must not keep the keyboard.
 document.addEventListener(

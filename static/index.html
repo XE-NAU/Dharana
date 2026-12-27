@@ -18,7 +18,7 @@
   <div id="shell">
     <aside id="sidebar">
       <div class="side-label">Node</div>
-      <div class="side-group">Main</div>
+      <div class="side-group">Local</div>
       <ul id="roots"></ul>
       <button id="new-root" type="button">New node</button>
       <div class="side-group">Shared</div>
@@ -26,7 +26,18 @@
     </aside>
 
     <main>
-      <nav id="crumbs"></nav>
+      <div id="address">
+        <button id="nav-back" type="button" class="nav" title="Back" aria-label="Back">
+          <svg viewBox="0 0 20 20"><path d="M12.5 4.5L7 10l5.5 5.5"/></svg>
+        </button>
+        <button id="nav-forward" type="button" class="nav" title="Forward" aria-label="Forward">
+          <svg viewBox="0 0 20 20"><path d="M7.5 4.5L13 10l-5.5 5.5"/></svg>
+        </button>
+        <button id="nav-home" type="button" class="nav" title="Home: the top board of this node" aria-label="Home">
+          <svg viewBox="0 0 20 20"><path d="M3.5 9.5L10 4l6.5 5.5M5.5 8.5V16h9V8.5"/></svg>
+        </button>
+        <nav id="crumbs"></nav>
+      </div>
 
       <div id="viewport">
         <div id="world">
@@ -101,6 +112,46 @@
           <div id="paint-colors" class="colors"></div>
         </div>
       </section>
+
+      <section id="studio" class="page" hidden>
+        <div id="studio-make">
+          <h2>Colours</h2>
+          <p class="lead">Drag a dot on the wheel, or type a code under a colour. The other colours follow the rule you choose.</p>
+          <canvas id="studio-wheel" width="300" height="300"></canvas>
+          <label class="field" for="studio-light">Brightness of the selected colour</label>
+          <input id="studio-light" type="range" min="0" max="100">
+          <div class="group-label">Colour rule</div>
+          <div id="studio-rules"></div>
+          <div class="group-label">Number of colours</div>
+          <div class="stepper">
+            <button id="studio-fewer" type="button" title="One colour fewer" aria-label="One colour fewer">&minus;</button>
+            <span id="studio-count">5</span>
+            <button id="studio-more" type="button" title="One colour more" aria-label="One colour more">+</button>
+          </div>
+          <button id="studio-from-picture" type="button">Make a palette from a picture</button>
+          <input id="studio-picture" type="file" accept="image/*" hidden>
+        </div>
+        <div id="studio-show">
+          <div id="studio-strips"></div>
+          <div id="studio-bar">
+            <label for="studio-name">Palette name</label>
+            <input id="studio-name" value="My palette" autocomplete="off" spellcheck="false">
+            <button id="studio-save" type="button" class="primary">Save palette</button>
+            <button id="studio-export" type="button">Export</button>
+            <button id="studio-keep" type="button" title="Add the selected colour to your saved colours">Save this colour</button>
+          </div>
+          <div id="studio-library">
+            <div>
+              <div class="group-label">Saved palettes</div>
+              <div id="studio-palettes"></div>
+            </div>
+            <div>
+              <div class="group-label">Saved colours</div>
+              <div id="studio-saved" class="swatches"></div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <aside id="panel">
@@ -147,14 +198,6 @@
         <button id="ask-ok" type="submit" class="primary">Save</button>
       </div>
     </form>
-  </dialog>
-
-  <dialog id="colors-dialog">
-    <div class="dialog-head">
-      <h2>Colours</h2>
-      <button id="colors-close" type="button">Close</button>
-    </div>
-    <div id="colors-host" class="colors"></div>
   </dialog>
 
   <script type="module" src="/static/js/main.js"></script>

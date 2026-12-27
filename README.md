@@ -1,6 +1,6 @@
 # Dharana
 
-A planning board that stays out of the way. You write a node, give it some content, and fill it with bullets you tick off. A bullet can be a plain step, a text file, a spreadsheet, a drawing, a whiteboard or any file. Nodes connect with arrows, and pictures, links and videos sit on the same endless board.
+A planning board that stays out of the way. You write a node and fill it with bullets you tick off. A bullet can be a plain step, a text file, a spreadsheet, a drawing, a whiteboard or any file. Nodes connect with arrows, and pictures, links and videos sit on the same endless board.
 
 Dharana is a Windows desktop app. Everything is stored on your own computer.
 
@@ -26,23 +26,18 @@ Your nodes are kept in `%LOCALAPPDATA%\Dharana`. Copy that folder to back up or 
 
 ## The window
 
-- **Menu bar:** File (new node, add a file or link, save a page as PDF), Edit (undo, redo, delete), View (zoom, show all) and Colors (the colour panel).
-- **Address line:** shows where you are and takes you back up.
-- **Left:** your top-level nodes under Main. Shared is a placeholder until sharing is built.
+- **Menu bar:** File (new node, add a file or link, save a page as PDF), Edit (undo, redo, delete), View (zoom, show all) and Colors (the Colours page).
+- **Address line:** Back and Forward step through the pages you have visited, and Home goes to the top board of the node you are in. Next to them is where you are. A node's name in the address is only a label, because a node has no page of its own.
+- **Left:** your top-level nodes under Local. Shared is a placeholder until sharing is built.
 - **Right:** the tools, and Properties for whatever is selected.
 
 ## Nodes and bullets
 
-Everything is a node. Each top-level node opens as a board.
+Each top-level node under Local opens as a board.
 
-On a board, double-click empty space (or use the Node tool) to add a node:
+On a board, double-click empty space (or use the Node tool) to add a node. Type its title and press Enter, or click anywhere else, to save. Escape cancels.
 
-1. Type the title and press Enter.
-2. Type the content under it. Shift + Enter starts a new line.
-3. Choose what the node is: **Steps** (a list of bullets), **Whiteboard** or **File**.
-4. Press Enter, or click anywhere else, to save. Escape cancels.
-
-Double-click a Steps node to change its title, content or type. The small arrow on it opens the node as a board of its own.
+A node is a list of bullets. Double-click its title to rename it. With a node selected, **Text size** in Properties makes its text bigger or smaller.
 
 ### Bullets
 
@@ -57,7 +52,7 @@ Type in "Add bullet" and press Enter for a plain step. Point at **Kind** next to
 | PDF | A new blank one-page `.pdf`, opened in your PDF program |
 | File from this computer | Any file you choose. Text, Excel and PNG files open inside Dharana, the rest in their own program |
 
-Type a name before choosing the kind to use it for the new bullet. Dropping files onto a Steps node adds them as bullets too. A plain step is renamed on double-click. Right-click any bullet for its menu, which includes "Open in another program".
+Type a name before choosing the kind to use it for the new bullet. Dropping files onto a node adds them as bullets too. A plain step is renamed on double-click. Right-click any bullet for its menu, which includes "Open in another program".
 
 The first time a file is changed inside Dharana, a copy of the original is kept in an `original` folder beside it.
 
@@ -81,16 +76,20 @@ A sheet shows up to 500 rows and 52 columns. Formatting, charts and other formul
 
 A simple painting page: Brush, Eraser, Fill, Line, Box, Oval and Picker, with a size slider, Undo, Redo and Clear. Keys: B, E, G, L, R, O, I, and Ctrl + Z.
 
-### Colours
+## Colours
 
-The colour panel sits beside every drawing, and Colors in the menu bar opens the same panel over a board.
+Colors in the menu bar opens the Colours page, where palettes are made.
 
-- **Wheel:** click for the colour, and use the slider under it for brightness. A colour code such as `#3b5bdb` can be typed.
-- **Saved colours:** Save keeps the current colour. Colours sent by the browser extension will be listed here too, once it is built.
-- **Palettes:** New palette makes a named palette. **+** adds the current colour to it.
-- Click any swatch to use it. Right-click a swatch to remove it.
+- **Wheel:** every colour of the palette is a dot. Drag a dot, and the other colours move with it to keep the colour rule. The slider under the wheel sets the brightness of the selected colour.
+- **Colour rule:** Analogous, Monochromatic, Complementary, Split complementary, Triad, Square, Compound and Shades. Custom lets each colour be changed by itself.
+- **Number of colours:** from 2 to 10.
+- **Strips:** click a strip to select that colour. Its code, such as `#3B5BDB`, can be typed over.
+- **Palette from a picture:** choose a picture, or drop one on the page, to get its main colours.
+- **Save palette:** keeps the palette under its name. Saving again with the same name updates it. Click a saved palette to open it.
+- **Export:** saves the palette to your Downloads folder as a picture (`.png`) or as a list of colour codes (`.txt`).
+- **Save this colour:** keeps the selected colour by itself. Colours sent by the browser extension will be listed here too, once it is built.
 
-Over a board, the colour you pick becomes the Draw tool's colour.
+Saved colours and palette colours are offered as pen colours in the Draw tool, and in the colour panel beside every drawing.
 
 ## Tools
 
@@ -98,7 +97,7 @@ Over a board, the colour you pick becomes the Draw tool's colour.
 |---|---|---|
 | Select | V | Drag a card to move it. Drag empty space to move around the board. Double-click empty space to add a node (or to write, on a whiteboard). |
 | Node | N | Click where a new node should go. |
-| Text | T | Click and write plain text on the board. |
+| Text | T | Click and write plain text on the board. Select the text to set its size in Properties. |
 | Draw | D | Drag to draw. Right-click a line to erase it. |
 | Erase | E | Drag over drawings or arrows to erase them. |
 | Connect | C | Drag from one card to another to join them with an arrow. |
@@ -119,7 +118,8 @@ Other controls:
 
 - **Pictures:** drag them in from a web browser or from your computer, or paste with Ctrl + V. Drag the corner of a selected picture to resize it.
 - **Files:** drag in any file, or use File, then Add file.
-- **Videos:** drag a video from YouTube (its thumbnail or the address). It becomes a card with the video's cover picture, and double-click opens it in your browser. Vimeo, Dailymotion, Twitch, TikTok and pages that mark themselves as video are recognised too.
+- **Videos:** drag a video from YouTube (its thumbnail or the address). A video link becomes a card with the video's cover picture, and double-click opens it in your browser. Vimeo, Dailymotion, Twitch, TikTok and pages that mark themselves as video are recognised too.
+- **Video previews:** a dragged thumbnail is both a picture and a link, so Dharana asks which to keep: the video link, a still picture, or the moving picture (GIF).
 - **Links:** any other address becomes a link card.
 
 Deleted things come back with Ctrl + Z while you stay on the same board, and are removed for good after 30 days. Deleting a top-level node cannot be undone.
@@ -128,9 +128,8 @@ Deleted things come back with Ctrl + Z while you stay on the same board, and are
 
 - Shared nodes with an ID and password, synced live between computers
 - One pen that tidies shapes and reads handwriting by itself
-- An Export button
+- An Export button for boards
 - Browser extension that sends picked colours to Dharana
-- Palette from a picture, and colour-theory palettes
 - Android app
 
 ## For developers
@@ -146,12 +145,12 @@ Deleted things come back with Ctrl + Z while you stay on the same board, and are
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
-  - `colors.js` is the colour panel.
+  - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.
 - Every card, drawing and arrow is one row in the `items` table. A node's bullets are the nodes inside it. A node that holds a file opens the editor for that kind of file.
 
 Run the tests with:
 
 ```
 .venv\Scripts\python -m unittest discover -s tests
-node --test tests/shapes.test.mjs tests/editors.test.mjs
+node --test tests/shapes.test.mjs tests/editors.test.mjs tests/harmony.test.mjs
 ```

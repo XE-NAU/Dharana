@@ -1,6 +1,6 @@
 import { api, fileUrl } from './api.js';
 import { change, create, handlers, here, listeners, record, refresh, remove, select, state } from './canvas.js';
-import { TYPES, pageKind } from './cards.js';
+import { pageKind } from './cards.js';
 import { asUrl, formatTime, isVideo, parseTime, parseVideo, shortUrl, videoTitle, videoUrl } from './links.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
@@ -75,103 +75,40 @@ function oneLine(text) {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function nodeForm(box, start, done) {
-  const title = el('div', 'title', start.title);
-  const content = el('div', 'content', start.subtitle || '');
-  const types = el('div', 'types');
-  const picked = el('div', 'picked', start.name || '');
-  let type = start.type;
-  let file = null;
-
-  const chips = TYPES.map(([key, label]) => {
-    const chip = el('button', 'chip', label);
-    chip.type = 'button';
-    chip.addEventListener('click', async () => {
-      type = key;
-      mark();
-      focusText(title.textContent ? content : title, false);
-      if (key !== 'file') return;
-      const chosen = await chooseFile();
-      if (!chosen) return;
-      file = chosen;
-      picked.textContent = chosen.name;
-      if (!title.textContent) title.textContent = chosen.name;
-      focusText(content, false);
-    });
-    types.append(chip);
-    return [key, chip];
-  });
-  const mark = () => {
-    for (const [key, chip] of chips) chip.classList.toggle('on', key === type);
-    picked.hidden = type !== 'file';
-  };
-  mark();
-
-  title.contentEditable = 'plaintext-only';
-  content.contentEditable = 'plaintext-only';
-  box.replaceChildren(title, content, types, picked);
-  whileEditing(
-    box,
-    (event, end) => {
-      if (event.key !== 'Enter' || event.shiftKey) return;
-      event.preventDefault();
-      if (event.target === title && !event.ctrlKey) focusText(content, false);
-      else end(true);
-    },
-    (keep) => {
-      if (!keep) return done(null);
-      const chosen = type === 'file' ? file : null;
-      return done({ title: oneLine(title.innerText), subtitle: content.innerText.trim(), type, file: chosen });
-    },
-  );
-  focusText(title, true);
-}
-
+// A new node asks only for its title. Enter or a click elsewhere keeps it, Escape drops it.
 export function newNode(point) {
   const where = here();
   const x = Math.round(point.x - 30);
   const y = Math.round(point.y - 24);
   const box = el('div', 'item node draft');
+  const title = el('div', 'title');
+  title.contentEditable = 'plaintext-only';
+  box.append(title);
   box.style.left = `${x}px`;
   box.style.top = `${y}px`;
   world.append(box);
   listeners.changed();
-  nodeForm(box, { title: '', type: 'plan' }, async (result) => {
-    box.remove();
-    listeners.changed();
-    if (!result || (!result.title && !result.file)) return;
-    try {
-      const data = { title: result.title || result.file.name, type: result.type, done: false };
-      if (result.subtitle) data.subtitle = result.subtitle;
-      if (result.file) Object.assign(data, await api.upload(result.file));
-      const item = await create({ kind: 'node', x, y, data }, where);
-      select(item.id);
-    } catch (error) {
-      toast(error.message);
-    }
-  });
-}
-
-export function editNode(id) {
-  const item = state.items.get(id);
-  const box = state.elements.get(id);
-  if (!item || !box || box.classList.contains('editing')) return;
-  const start = { title: item.data.title, subtitle: item.data.subtitle, type: item.data.type || 'plan', name: item.data.name };
-  nodeForm(box, start, async (result) => {
-    if (!result) {
-      refresh(id);
-      return;
-    }
-    const data = { title: result.title || item.data.title, subtitle: result.subtitle || null, type: result.type };
-    try {
-      if (result.file) Object.assign(data, await api.upload(result.file));
-    } catch (error) {
-      toast(error.message);
-    }
-    const same = Object.entries(data).every(([key, value]) => (item.data[key] ?? null) === value);
-    if (same) refresh(id);
-    else change(id, { data });
-  });
+  whileEditing(
+    box,
+    (event, end) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      end(true);
+    },
+    async (keep) => {
+      const name = oneLine(title.innerText);
+      box.remove();
+      listeners.changed();
+      if (!keep || !name) return;
+      try {
+        const item = await create({ kind: 'node', x, y, data: { title: name, type: 'plan', done: false } }, where);
+        select(item.id);
+      } catch (error) {
+        toast(error.message);
+      }
+    },
+  );
+  focusText(title, true);
 }
 
 function textForm(box, body, done) {
@@ -223,10 +160,6 @@ export function edit(id) {
   const item = state.items.get(id);
   const box = state.elements.get(id);
   if (!item || !box || box.classList.contains('editing')) return;
-  if (item.kind === 'node') {
-    editNode(id);
-    return;
-  }
   if (item.kind === 'text') {
     editText(id);
     return;
@@ -426,8 +359,7 @@ export function stepMenu(parentId, stepId) {
   if (!step) return [];
   const entries = [];
   const inApp = ['text', 'sheet', 'paint'].includes(step.type);
-  if (step.type === 'plan') entries.push({ label: 'Open as a board', run: () => openNode(stepId) });
-  else entries.push({ label: step.type === 'file' ? 'Open file' : 'Open', run: () => openStep(parentId, stepId) });
+  if (step.type !== 'plan') entries.push({ label: step.type === 'file' ? 'Open file' : 'Open', run: () => openStep(parentId, stepId) });
   if (inApp) entries.push({ label: 'Open in another program', run: () => openStep(parentId, stepId, 'default') });
   if (step.type === 'text') entries.push({ label: 'Open in Notepad', run: () => openStep(parentId, stepId, 'notepad') });
   entries.push({ label: 'Rename', run: () => renameStep(parentId, step) });
@@ -444,14 +376,13 @@ export function itemMenu(item) {
   const holdsFile = type === 'file' || type === 'text';
   const inApp = ['text', 'sheet', 'paint'].includes(page);
 
-  if (type === 'plan') add('Open as a board', () => openNode(item.id));
   if (type === 'board' || type === 'draw' || (inApp && item.data.file)) add('Open', () => openItem(item));
   if (page === 'file' && item.data.file) add('Open file', () => openItem(item));
   if (inApp && item.data.file) add('Open in another program', () => openItem(item, 'default'));
   if (page === 'text' && item.data.file) add('Open in Notepad', () => openItem(item, 'notepad'));
   if (holdsFile) add(item.data.file ? 'Choose another file' : 'Choose a file', () => pickFile(item.id));
   if (type) {
-    add('Edit title, content and type', () => edit(item.id));
+    add('Rename', () => edit(item.id));
     add(done ? 'Mark as not done' : 'Mark as done', () => change(item.id, { data: { done: !done } }));
   }
   if (item.kind === 'image') add('Open image', () => openItem(item));
@@ -549,27 +480,84 @@ async function addImageFromUrl(address, at, page) {
   }
 }
 
+const MOVING = /\.gif(\?|$)|an_webp/i;
+
+// A picture is either a dragged file or the address of one. True when it is a GIF or an animated WebP.
+async function moves(picture) {
+  if (typeof picture === 'string') return MOVING.test(picture);
+  if (picture.type === 'image/gif') return true;
+  if (picture.type !== 'image/webp') return false;
+  const head = new Uint8Array(await picture.slice(0, 21).arrayBuffer());
+  return String.fromCharCode(...head.slice(12, 16)) === 'VP8X' && (head[20] & 2) !== 0;
+}
+
+function keepPicture(picture, at, parentId) {
+  if (typeof picture === 'string') return addImageFromUrl(picture, at);
+  return addFiles([picture], at, parentId);
+}
+
+// Keeps only the first frame of a moving picture, as a PNG.
+async function addStill(picture, at, parentId) {
+  try {
+    const fetched = typeof picture === 'string' ? await api.fetchImage(picture) : null;
+    const image = new Image();
+    image.src = fetched ? fileUrl(fetched) : URL.createObjectURL(picture);
+    await image.decode();
+    const frame = document.createElement('canvas');
+    frame.width = image.naturalWidth;
+    frame.height = image.naturalHeight;
+    frame.getContext('2d').drawImage(image, 0, 0);
+    const still = await new Promise((resolve) => frame.toBlob(resolve, 'image/png'));
+    if (fetched) api.discard(fetched.file).catch(() => {});
+    else URL.revokeObjectURL(image.src);
+    const name = `${(fetched || picture).name.replace(/\.[^.]+$/, '')}.png`;
+    await addFiles([new File([still], name, { type: 'image/png' })], at, parentId);
+  } catch (error) {
+    toast(`That picture could not be added. ${error.message}`);
+  }
+}
+
 // Handles anything dropped or pasted in: files, a video or picture dragged out of a web page, or a link.
-export function addDropped(transfer, at, parentId) {
-  if (transfer.files.length) return addFiles([...transfer.files], at, parentId);
+// screen is where on the screen it was dropped, when a choice may have to be shown there.
+export function addDropped(transfer, at, parentId, screen) {
+  const files = [...transfer.files];
   const html = transfer.getData('text/html');
-  const picture = html
+  const found = html
     ? new DOMParser().parseFromString(html, 'text/html').querySelector('img')?.getAttribute('src')
     : null;
   const listed = transfer.getData('text/uri-list').split(/\r?\n/).find((line) => line && !line.startsWith('#'));
   const address = asUrl(listed || transfer.getData('text/plain'));
+  const web = found && !found.startsWith('data:') ? asUrl(found) : null;
 
-  // A video's thumbnail is a picture inside a link to the video, so the link is checked first.
-  if (address && isVideo(address)) return addLink(address, at);
-  if (picture?.startsWith('data:image/')) return addImageFromUrl(picture, at);
-  if (picture && asUrl(picture)) return addImageFromUrl(asUrl(picture), at);
-  if (!address) return null;
-  if (IMAGE_NAME.test(new URL(address).pathname)) return addImageFromUrl(address, at, address);
-  return addLink(address, at);
+  const plain = () => {
+    if (files.length) return addFiles(files, at, parentId);
+    if (address && isVideo(address)) return addLink(address, at);
+    if (found?.startsWith('data:image/')) return addImageFromUrl(found, at);
+    if (web) return addImageFromUrl(web, at);
+    if (!address) return null;
+    if (IMAGE_NAME.test(new URL(address).pathname)) return addImageFromUrl(address, at, address);
+    return addLink(address, at);
+  };
+
+  // A browser hands over a dragged video preview as a picture together with the link it points to.
+  const picture = files.length === 1 && files[0].type.startsWith('image/') ? files[0] : files.length ? null : web;
+  if (!screen || !picture || !address || address === web) return plain();
+
+  return moves(picture).then((moving) => {
+    if (!moving && !isVideo(address)) return plain();
+    const entries = [{ label: isVideo(address) ? 'Keep the video link' : 'Keep the link', run: () => addLink(address, at) }];
+    if (moving) {
+      entries.push({ label: 'Keep a still picture', run: () => addStill(picture, at, parentId) });
+      entries.push({ label: 'Keep the moving picture (GIF)', run: () => keepPicture(picture, at, parentId) });
+    } else {
+      entries.push({ label: 'Keep the picture', run: () => keepPicture(picture, at, parentId) });
+    }
+    showMenu(screen.x, screen.y, entries);
+    return true;
+  });
 }
 
 Object.assign(handlers, {
-  open: (id) => openNode(id),
   openUrl: (url) => api.openUrl(url).catch(report),
   toggle: (id, done) => change(id, { data: { done } }),
   toggleStep: (parentId, stepId, done) => stepChange(parentId, stepId, { done: !done }, { done }),

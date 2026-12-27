@@ -108,7 +108,7 @@ def launch(target, program=None):
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target)])
     elif program == "notepad":
         subprocess.Popen(["notepad.exe", str(target)])
-    elif target.suffix.lower() in RUNNABLE:
+    elif program == "show" or target.suffix.lower() in RUNNABLE:
         subprocess.Popen(["explorer", f"/select,{target}"])
     else:
         try:
@@ -228,6 +228,23 @@ def blank_png(width=1280, height=800):
 
 
 BLANK = {"xlsx": blank_xlsx, "pdf": blank_pdf, "txt": bytes, "png": blank_png}
+
+
+def export_file(folder, name, data):
+    """Writes an exported file into the Downloads folder without replacing anything already there."""
+    name = safe_name(name)
+    if Path(name).suffix.lower() not in (".png", ".txt"):
+        raise Invalid("That kind of file cannot be exported")
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem, ending = Path(name).stem, Path(name).suffix
+    target = folder / name
+    count = 1
+    while target.exists():
+        count += 1
+        target = folder / f"{stem} ({count}){ending}"
+    target.write_bytes(data)
+    return target
 
 
 class Files:

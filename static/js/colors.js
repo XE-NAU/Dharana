@@ -1,37 +1,25 @@
 import { api } from './api.js';
+import { hexToHsv, hsvToHex } from './harmony.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
 const WHEEL = 184;
 const panels = [];
 let library = { saved: [], palettes: [] };
 
-export function hexToHsv(hex) {
-  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
-  const high = Math.max(r, g, b);
-  const spread = high - Math.min(r, g, b);
-  let h = 0;
-  if (spread) {
-    if (high === r) h = ((g - b) / spread) % 6;
-    else if (high === g) h = (b - r) / spread + 2;
-    else h = (r - g) / spread + 4;
-  }
-  return { h: (h * 60 + 360) % 360, s: high ? spread / high : 0, v: high };
-}
+const watchers = [];
 
-export function hsvToHex({ h, s, v }) {
-  const part = (n) => {
-    const k = (n + h / 60) % 6;
-    const value = v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
-    return Math.round(value * 255).toString(16).padStart(2, '0');
-  };
-  return `#${part(5)}${part(3)}${part(1)}`;
+// Calls back now and whenever the saved colours or palettes change.
+export function watchColors(callback) {
+  watchers.push(callback);
+  callback(library);
 }
 
 function redraw() {
   for (const panel of panels) panel.lists();
+  for (const callback of watchers) callback(library);
 }
 
-async function change(request) {
+export async function change(request) {
   try {
     library = await request;
     redraw();

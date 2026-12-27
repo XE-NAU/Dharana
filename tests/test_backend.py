@@ -282,6 +282,30 @@ class EditorsTest(unittest.TestCase):
             kinds[kind] = self.client.get(f"/api/notebooks/{self.notebook}/canvas", params={"parent": node}).json()["board"]
         self.assertEqual(kinds, {"txt": "text", "xlsx": "sheet", "png": "paint", "pdf": "file"})
 
+    def test_exports_go_to_downloads_without_replacing_anything(self):
+        downloads = self.folder / "Downloads"
+        client = TestClient(
+            create_app(self.folder / "data", launch=lambda *args: shown.append(args), downloads=downloads),
+            base_url="http://127.0.0.1",
+        )
+        shown = []
+        for body in (b"first", b"second"):
+            client.post("/api/export", files={"file": ("x", body)}, data={"name": "Sunset.png"})
+        self.assertEqual((downloads / "Sunset.png").read_bytes(), b"first")
+        self.assertEqual((downloads / "Sunset (2).png").read_bytes(), b"second")
+        self.assertEqual(shown[-1], (downloads / "Sunset (2).png", "show"))
+        bad = client.post("/api/export", files={"file": ("x", b"MZ")}, data={"name": "..\\run.exe"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(len(list(downloads.iterdir())), 2)
+
+    def test_only_files_nothing_uses_are_discarded(self):
+        node, used = self.file_node("png", "Kept")
+        spare = self.client.post("/api/new-file", json={"kind": "png", "name": "Spare"}).json()
+        for stored in (used["file"], spare["file"]):
+            self.client.post("/api/discard", json={"file": stored})
+        self.assertEqual(self.client.get(f"/files/{used['file']}").status_code, 200)
+        self.assertEqual(self.client.get(f"/files/{spare['file']}").status_code, 404)
+
     def test_saved_colours_and_named_palettes(self):
         self.client.post("/api/colors", json={"id": new_id(), "hex": "#3B5BDB", "source": "extension"})
         self.client.post("/api/colors", json={"id": new_id(), "hex": "#3b5bdb"})

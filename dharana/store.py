@@ -201,6 +201,11 @@ class Store:
             raise NotFound("There is no file here")
         return stored
 
+    def uses_file(self, stored):
+        with self._db() as db:
+            found = db.execute("select 1 from items where instr(data, ?) > 0 limit 1", (f'"{stored}"',)).fetchone()
+        return found is not None
+
     def _path(self, db, notebook_id, node_id):
         path = []
         while node_id is not None:
