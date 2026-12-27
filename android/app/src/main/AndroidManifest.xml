@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The app shows a page from a server, so it needs the network. It asks for nothing else. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        allowBackup is off so the sign-in kept by the page is not copied to a cloud backup.
+        usesCleartextTraffic lets plain http work at all; MainActivity then allows it only
+        for the server the user typed, and only when that is on the local network.
+    -->
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Dharana"
+        android:usesCleartextTraffic="true">
+
+        <!--
+            configChanges: turning the phone must not restart the screen, or the page would load again.
+            adjustResize: the screen gets shorter when the keyboard opens, so the page can stay above it.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

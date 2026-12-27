@@ -286,6 +286,26 @@ function endDrag(event) {
   }
 }
 
+// Drops the drag in progress and puts things back as they were. Touch calls this when a second finger lands.
+export function cancelDrag() {
+  if (!drag) return;
+  const done = drag;
+  drag = null;
+  viewport.classList.remove('panning');
+  done.line?.remove();
+  done.path?.remove();
+  if (done.type === 'draw' && writing.length) readTimer = setTimeout(readWriting, READ_AFTER);
+  const item = state.items.get(done.id);
+  const box = state.elements.get(done.id);
+  if (!item || !box) return;
+  if (done.type === 'move') Object.assign(item, { x: done.x, y: done.y });
+  if (done.type === 'resize') Object.assign(item, { w: done.w, h: done.h });
+  box.style.left = `${item.x}px`;
+  box.style.top = `${item.y}px`;
+  if (done.type === 'resize') box.style.width = `${item.w}px`;
+  drawEdges();
+}
+
 window.addEventListener('pointerup', endDrag);
 window.addEventListener('pointercancel', endDrag);
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same colours as the web page uses (static/style.css). -->
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#0F172A</color>
+    <color name="soft">#475569</color>
+    <color name="accent">#0D9488</color>
+    <color name="accent_strong">#0F766E</color>
+    <color name="danger">#DC2626</color>
+    <!-- The dark tile of the app icon. -->
+    <color name="icon_background">#1F2328</color>
+</resources>

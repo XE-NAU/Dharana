@@ -49,6 +49,7 @@ const SETTINGS = '~settings';
 // When each node was last opened on this computer, for the tiles on the first screen.
 const OPENED_KEY = 'dharana.opened';
 const DAY = 24 * 60 * 60 * 1000;
+const NOTHING = 'Nothing here for this page';
 
 const opened = JSON.parse(localStorage.getItem(OPENED_KEY) || '{}');
 let roots = [];
@@ -394,7 +395,7 @@ function menuEntries(name) {
     add('Actual size', () => zoomAt(1), 'actual');
     add('Show all', showAll, 'fit');
   }
-  if (!entries.length) entries.push({ label: 'Nothing here for this page', run: () => {}, off: true });
+  if (!entries.length) entries.push({ label: NOTHING, run: () => {}, off: true });
   return entries;
 }
 
@@ -410,6 +411,12 @@ for (const button of document.querySelectorAll('#menubar [data-menu]')) {
 }
 
 document.getElementById('open-settings').addEventListener('click', () => go(SETTINGS));
+// On a narrow screen the File, Edit and View menus are one list behind one button.
+document.getElementById('menu-all').addEventListener('click', (event) => {
+  const entries = ['file', 'edit', 'view'].flatMap(menuEntries).filter((entry) => entry.label !== NOTHING);
+  const rect = event.currentTarget.getBoundingClientRect();
+  showMenu(rect.right, rect.bottom + 4, entries);
+});
 document.getElementById('nav-back').addEventListener('click', () => history.back());
 document.getElementById('nav-forward').addEventListener('click', () => history.forward());
 document.getElementById('nav-home').addEventListener('click', () => {

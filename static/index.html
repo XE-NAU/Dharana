@@ -2,13 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#ffffff">
   <title>Dharana</title>
   <link rel="icon" href="/static/favicon.ico">
   <script src="/static/js/theme-first.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/paint.css">
   <link rel="stylesheet" href="/static/share.css">
+  <link rel="stylesheet" href="/static/touch.css">
+  <link rel="stylesheet" href="/static/mobile.css">
 </head>
 <body>
   <header id="menubar">
@@ -37,10 +40,12 @@
 
     <main>
       <div id="address">
+        <button id="open-drawer" type="button" class="tool narrow" title="Nodes and pages" aria-label="Nodes and pages" aria-expanded="false" aria-controls="sidebar"><i data-icon="menu"></i></button>
         <button id="nav-back" type="button" class="tool" title="Back" aria-label="Back"><i data-icon="chevron-left"></i></button>
         <button id="nav-forward" type="button" class="tool" title="Forward" aria-label="Forward"><i data-icon="chevron-right"></i></button>
         <button id="nav-home" type="button" class="tool" title="Home: the top board of this node" aria-label="Home"><i data-icon="home"></i></button>
         <nav id="crumbs"></nav>
+        <button id="menu-all" type="button" class="tool narrow" title="Menu" aria-label="Menu"><i data-icon="more"></i></button>
       </div>
 
       <section id="home" class="page" hidden>
@@ -127,6 +132,10 @@
           <span id="paint-size-label">6</span>
           <span class="grow"></span>
           <span id="paint-info" title="Width and height of the picture"></span>
+          <div id="paint-panels" class="narrow">
+            <button type="button" data-panel="colours" title="Colour wheel, saved colours and palettes" aria-label="Colours" aria-pressed="false"><i data-icon="palette"></i></button>
+            <button type="button" data-panel="layers" title="Layers" aria-label="Layers" aria-pressed="false"><i data-icon="layers"></i></button>
+          </div>
           <div id="paint-zoomer">
             <button id="paint-zoom-out" type="button" class="square" title="Zoom out">&minus;</button>
             <button id="paint-zoom" type="button" title="Fit the whole picture in the window">100%</button>
@@ -260,10 +269,17 @@
       </div>
       <div class="panel-label">Properties</div>
       <div id="pens" hidden></div>
-      <div id="props"></div>
+      <div id="details">
+        <div id="details-head" class="narrow">
+          <button id="details-open" type="button" aria-expanded="false" aria-controls="props"><span id="details-title"></span><i data-icon="chevron-up"></i></button>
+          <button id="details-close" type="button" class="tool" title="Close" aria-label="Close the details"><i data-icon="close"></i></button>
+        </div>
+        <div id="props"></div>
+      </div>
     </aside>
   </div>
 
+  <div id="scrim" class="narrow"></div>
   <input id="file-input" type="file" multiple hidden>
   <input id="node-file" type="file" hidden>
   <div id="menu" role="menu" hidden></div>
@@ -284,5 +300,7 @@
   </dialog>
 
   <script type="module" src="/static/js/main.js"></script>
+  <script type="module" src="/static/js/touch.js"></script>
+  <script type="module" src="/static/js/mobile.js"></script>
 </body>
 </html>

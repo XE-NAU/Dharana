@@ -1,0 +1,28 @@
+/* Rules for fingers only. touch.js puts the class "touch" on <html> while a finger is the pointer in use. */
+
+/* The board has its own zoom, so the page itself must not zoom, bounce or pull down to refresh. */
+html.touch { touch-action: pan-x pan-y; overscroll-behavior: none; }
+.touch * { -webkit-tap-highlight-color: transparent; }
+/* A long press on a link or picture would start dragging it away instead of opening its menu. */
+.touch a, .touch img { -webkit-user-drag: none; }
+
+/* A finger is wider than a mouse pointer: the dots and the corner on a card get a bigger area to press. */
+.touch .handle-connect::after { inset: -11px; }
+.touch .handle-resize::after { content: ""; position: absolute; inset: -11px; }
+
+/* Shown on hover for a mouse, which a finger cannot do. */
+.touch #roots .more, .touch .space-roots .more { opacity: 1; }
+/* Keys that a menu names are no use without a keyboard. */
+.touch #menu kbd { display: none; }
+
+/* A tick on a card keeps its size, because cards look the same everywhere, but it can be pressed from a little way off. */
+.touch .item input[type="checkbox"] { position: relative; }
+.touch .item input[type="checkbox"]::before { content: ""; position: absolute; inset: -7px -11px; }
+
+/* The handles on the edges of a drawing, and the button that swaps its two colours. */
+.touch .paint-grip::after { inset: -14px; }
+.touch #paint-swap::after { content: ""; position: absolute; inset: -8px; }
+
+/* With the keyboard up there is little room left, so the tip and the zoom buttons step aside while typing on the board. */
+.touch #viewport:has(.editing, .add:focus) #tip,
+.touch #viewport:has(.editing, .add:focus) #zoomer { display: none; }
