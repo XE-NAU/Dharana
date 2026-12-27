@@ -208,11 +208,30 @@ The popup also lists your last colours. Click one to copy its code.
 - The extension talks only to Dharana on this computer. It cannot read your pages, and it sends nothing to the internet.
 - If you move the Dharana folder, remove the extension and load it again from the new place.
 
-## Not built yet
+## Dharana on a phone
 
+Open your Dharana server in the phone's browser, or install the Android app. Sign in with a shared space's ID and password.
+
+- **Layout:** on a narrow screen the node list is behind the menu button at the top left, and File, Edit and View are behind the button at the top right. The tools are a bar under the board, or at the right when the phone is held sideways. Tap a card to select it; its details slide up above the tools.
+- **Touch:** one finger moves a card or the board, two fingers move and zoom. Double-tap empty space to add a node, double-tap a bullet to open it, and hold a finger on a card, bullet or line for its menu. In Draw, hold on a line to erase it.
+- **Drawing:** one finger draws and two fingers move and zoom the picture. A long press with Fill or Picker uses the secondary colour, and with Select opens Cut, Copy and Paste. The colour wheel and the layers open from the two buttons beside the zoom buttons.
+
+### Android app
+
+The `android` folder holds a small app that shows a Dharana server full screen, so the phone gets the same Dharana with no second copy of the code.
+
+- It opens the server whose address is `dharanaServer` in `android\gradle.properties`. With that left empty it asks for an address on first start.
+- If the server is asleep the app says "Starting the server" and waits.
+- Back closes what is open, goes back a page, and at the first page offers Close, Stay, Reload the page and Change server.
+- Files you download go to the phone's Downloads folder.
+
+Build it with `android\build.bat`; the APK is `android\app\build\outputs\apk\debug\app-debug.apk`. The build needs a JDK 17 and the Android SDK; `build.bat` looks for them in `C:\Users\acer\dharana-work\tools`, or in the folder named by `DHARANA_TOOLS`. To build for another server, add `-PdharanaServer=<address>` to the Gradle command.
+
+To install it, copy the APK to the phone, open it, and allow installing from that source when Android asks. It is a test build signed with a debug key, not a Play Store release.
+
+## Not built yet
 - One pen that tidies shapes and reads handwriting by itself
 - An Export button for boards
-- Android app
 
 ## For developers
 
@@ -226,6 +245,7 @@ The popup also lists your last colours. Click one to copy its code.
   - `app.py` has the routes.
   - `server.py`, `accounts.py` and `hub.py` are the hosted server for shared spaces: each space is the same app over its own folder, behind a sign-in, with a WebSocket that passes changes on. `server_main.py` starts it.
 - `extension/` is the browser extension that picks colours.
+- `android/` is the Android app: one Kotlin screen with a WebView. `static/js/touch.js` turns finger gestures into what the board expects, and `static/mobile.css` with `static/js/mobile.js` is the narrow layout.
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
