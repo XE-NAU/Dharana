@@ -1,5 +1,5 @@
 import { addFiles, addLink, setOpenNode } from './actions.js';
-import { api } from './api.js';
+import { api, splitRoute } from './api.js';
 import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
 import { loadColors } from './colors.js';
 import './colorsync.js';
@@ -8,6 +8,7 @@ import { asUrl } from './links.js';
 import * as paint from './paint.js';
 import { boardPicture } from './pdf.js';
 import './props.js';
+import { copyEntries } from './share.js';
 import * as sheet from './sheet.js';
 import { closeStudio, openStudio } from './studio.js';
 import * as text from './text.js';
@@ -47,7 +48,7 @@ let trail = [];
 let board = null;
 
 function route() {
-  const [root = null, node = null] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const [root = null, node = null] = splitRoute(location.hash);
   return { root, node };
 }
 
@@ -90,6 +91,7 @@ function renderRoots() {
       const rect = more.getBoundingClientRect();
       showMenu(rect.left, rect.bottom + 4, [
         { label: 'Rename', run: () => renameRoot(entry) },
+        ...copyEntries(entry),
         { label: 'Delete', run: () => deleteRoot(entry), danger: true },
       ]);
     });

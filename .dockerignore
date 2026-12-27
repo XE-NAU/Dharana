@@ -1,0 +1,10 @@
+*
+!requirements-server.txt
+!server_main.py
+!dharana
+!static
+!assets
+assets/*
+!assets/dharana.ico
+**/__pycache__
+**/*.pyc

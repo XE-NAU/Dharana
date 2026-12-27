@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, fileUrl } from './api.js';
 import { floodFill } from './fill.js';
 import { icon } from './icons.js';
 import { colourFor, swapColours, takeColour } from './paintcolors.js';
@@ -176,9 +176,10 @@ async function layerFile(layer) {
   return layer.kept.file;
 }
 
-// Saves the flat picture and its layers together.
+// Saves the flat picture and its layers together. While waiting is set, someone else's version is on offer
+// and nothing is saved until the user has chosen.
 async function saveNow(mine) {
-  if (!mine?.dirty) return;
+  if (!mine?.dirty || mine.waiting) return;
   clearTimeout(mine.timer);
   mine.dirty = false;
   try {
@@ -514,22 +515,43 @@ document.addEventListener('paste', async (event) => {
   else toast('There is no picture to paste. Copy a picture, or a selected area, first.');
 });
 
+// Shows the picture as someone else in a shared space saved it. With unsaved strokes here it answers false and
+// holds back saving, so nothing of theirs is lost before the user has chosen: reload(true) or keep().
+export async function reload(force = false, node = null) {
+  if (!art) return true;
+  if ((art.dirty || stroke) && !force) {
+    art.waiting = true;
+    return false;
+  }
+  const { id } = art;
+  const holds = node || art.node;
+  clearTimeout(art.timer);
+  art = null;
+  stroke = null;
+  await open(id, holds);
+  return true;
+}
+
+// Saves what was drawn here over what someone else saved.
+export function keep() {
+  if (art) art.waiting = false;
+  return save();
+}
+
 export async function close() {
-  const leaving = save();
+  const leaving = keep();
   art = null;
   stroke = null;
   await leaving;
 }
 
-async function loadPicture(address) {
-  const picture = new Image();
-  picture.src = address;
-  await picture.decode();
-  return picture;
+// A picture is fetched as a file rather than shown in an <img>, so one from a shared space can be read back too.
+async function loadPicture(file) {
+  return createImageBitmap(await file);
 }
 
 function layerFrom(picture, facts) {
-  const layer = makeLayer(picture.naturalWidth, picture.naturalHeight, facts);
+  const layer = makeLayer(picture.width, picture.height, facts);
   layer.ctx.drawImage(picture, 0, 0);
   return layer;
 }
@@ -539,8 +561,7 @@ async function storedLayers(id) {
   try {
     const stored = await api.paintLayers(id);
     if (!stored.layers.length) return null;
-    const now = Date.now();
-    const pictures = await Promise.all(stored.layers.map((facts, index) => loadPicture(`/api/paint/${id}/layers/${index}?now=${now}`)));
+    const pictures = await Promise.all(stored.layers.map((facts, index) => loadPicture(api.paintLayer(id, index))));
     return { layers: stored.layers.map((facts, index) => layerFrom(pictures[index], facts)), active: stored.active };
   } catch {
     return null;
@@ -550,7 +571,7 @@ async function storedLayers(id) {
 // A picture without saved layers opens as one layer of paper.
 async function flatLayer(node) {
   try {
-    const picture = await loadPicture(`/files/${node.file}?now=${Date.now()}`);
+    const picture = await loadPicture(api.fileBlob(`${fileUrl(node)}?now=${Date.now()}`));
     return { layers: [layerFrom(picture, { name: 'Background', paper: true })], active: 0 };
   } catch {
     return null;
@@ -573,7 +594,7 @@ export async function open(id, node) {
   setSelection(null);
   const { width, height } = found.layers[0].canvas;
   showDoc({ width, height, layers: found.layers, active: found.active });
-  art = { id, dirty: false, timer: null };
+  art = { id, dirty: false, timer: null, node };
   fit = true;
   refresh();
 }
