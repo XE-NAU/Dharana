@@ -98,22 +98,24 @@ class DiscardIn(BaseModel):
     file: str
 
 
-def create_app(data_dir, launch=launch, downloads=None):
+def create_app(data_dir, launch=launch, downloads=None, shared=None):
+    # shared is given by the server (dharana/server.py) when this app holds one shared space instead of the desktop's nodes.
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     downloads = Path(downloads) if downloads else Path.home() / "Downloads"
     static = static_folder()
-    store = Store(data_dir / "dharana.db")
-    files = Files(data_dir / "files")
+    store = shared.store if shared else Store(data_dir / "dharana.db")
+    files = shared.files if shared else Files(data_dir / "files")
     files.remove(store.purge(KEEP_DELETED))
 
     app = FastAPI(title="Dharana")
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    if not shared:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.middleware("http")
     async def guard(request, call_next):
         origin = request.headers.get("origin")
-        if request.method not in ("GET", "HEAD") and origin:
+        if not shared and request.method not in ("GET", "HEAD") and origin:
             if urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Requests from other sites are not allowed"}, status_code=403)
         response = await call_next(request)
@@ -132,6 +134,10 @@ def create_app(data_dir, launch=launch, downloads=None):
     @app.get("/")
     def index():
         return FileResponse(static / "index.html")
+
+    @app.get("/api/config")
+    def config():
+        return {"mode": "desktop"}
 
     @app.get("/api/notebooks")
     def list_notebooks():
