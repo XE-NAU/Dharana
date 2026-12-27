@@ -1,9 +1,10 @@
 import {
-  addSpace, api, askServer, clientId, config, events, remember, removeSpace, rootKey, spaces, splitRoot, splitRoute,
+  addSpace, api, askServer, clientId, config, events, fileUrl, remember, removeSpace, rootKey, spaces, splitRoot, splitRoute,
 } from './api.js';
 import { endDraft, isPage, listeners, putItem, putStep, showDraft, state, takeItem, takeStep } from './canvas.js';
 import { pageKind } from './cards.js';
 import * as paint from './paint.js';
+import { isPrivateHost } from './routes.js';
 import * as sheet from './sheet.js';
 import * as text from './text.js';
 import { ask, el, showMenu, toast } from './ui.js';
@@ -41,6 +42,8 @@ document.body.append(banner, notice);
 const live = new Map();
 // True when the server itself serves this page, and whether it wants an invite code for a new space.
 let onServer = false;
+// True inside the Android app, where a file is saved to Downloads and plain http is only for the same Wi-Fi.
+let onDevice = false;
 let wantsInvite = true;
 let canCreate = true;
 let signIn = null;
@@ -70,7 +73,7 @@ function showStatus() {
     const button = document.getElementById(id);
     if (!button) continue;
     button.dataset.local ??= button.textContent;
-    button.textContent = entry || onServer ? 'Download' : button.dataset.local;
+    button.textContent = entry || onServer || onDevice ? 'Download' : button.dataset.local;
   }
 }
 
@@ -516,12 +519,18 @@ async function leave(entry) {
 function cleanServer(typed) {
   let address = typed.trim();
   if (!address) throw new Error('Write the address of the server.');
-  if (!/^https?:\/\//i.test(address)) address = `https://${address}`;
+  // Without http or https in front: a PC on the same Wi-Fi is reached by plain http, anything else by https.
+  if (!/^https?:\/\//i.test(address)) address = `${isPrivateHost(address.split(/[:/]/)[0]) ? 'http' : 'https'}://${address}`;
+  let url;
   try {
-    return new URL(address).origin;
+    url = new URL(address);
   } catch {
     throw new Error('Write the server address like https://example.com');
   }
+  if (onDevice && url.protocol === 'http:' && !isPrivateHost(url.hostname)) {
+    throw new Error('Use an address that starts with https://. Plain http only works for a PC on the same Wi-Fi.');
+  }
+  return url.origin;
 }
 
 function field(form, label, name, type = 'text') {
@@ -674,7 +683,7 @@ async function copyBoard(from, to, space, ids) {
 
 async function copyFile(data, space) {
   try {
-    const response = await fetch(`/files/${data.file}`);
+    const response = await fetch(fileUrl(data));
     if (!response.ok) return null;
     return await api.upload(new File([await response.blob()], data.name || 'file'), space);
   } catch {
@@ -734,6 +743,11 @@ render();
 
 config.then((found) => {
   onServer = found.mode === 'server';
+  onDevice = found.mode === 'device';
+  if (onDevice) {
+    document.body.classList.add('device');
+    showStatus();
+  }
   if (!onServer) return;
   wantsInvite = Boolean(found.invite);
   canCreate = found.create !== false;

@@ -92,5 +92,5 @@
 /* A line someone else is still drawing. */
 .stroke.remote { opacity: 0.75; }
 
-/* Reading handwriting needs Windows, so that pen is not offered when the page comes from the server. */
-body.hosted #pens button[data-pick="write"] { display: none; }
+/* Reading handwriting needs Windows, so that pen is not offered when the page comes from the server or is in the Android app. */
+body.hosted #pens button[data-pick="write"], body.device #pens button[data-pick="write"] { display: none; }

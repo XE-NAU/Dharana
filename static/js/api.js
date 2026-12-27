@@ -27,6 +27,16 @@ export const events = { signedOut: () => {} };
 
 // True when the server itself serves this page: there are no local nodes then, only shared spaces.
 let onServer = false;
+// True inside the Android app. The page comes out of the app itself there, and device.js keeps the local nodes
+// on the phone and answers what the desktop app's own backend answers on a PC.
+const onDevice = location.hostname === 'app.dharana.local';
+let device = null;
+const deviceReady = onDevice
+  ? import('./device.js').then(async (found) => {
+      await found.open();
+      device = found;
+    })
+  : null;
 // The root and the space of the board that is showing. The space is null on a local board.
 let openRoot = null;
 let openSpace = null;
@@ -38,15 +48,19 @@ const held = new Map();
 let enter = () => {};
 
 // What the program serving this page says about itself: { mode: 'desktop' } or { mode: 'server', invite }.
-export const config = fetch('/api/config')
-  .then((response) => (response.ok ? response.json() : {}))
-  .catch(() => ({}));
+// In the Android app nothing serves the page, so the answer is made here: { mode: 'device' }.
+export const config = onDevice
+  ? Promise.resolve({ mode: 'device' })
+  : fetch('/api/config')
+      .then((response) => (response.ok ? response.json() : {}))
+      .catch(() => ({}));
 
 export const hosted = config.then((found) => found.mode === 'server');
 
 // On the server nothing can be asked for until a space has been joined.
 const ready = hosted.then((yes) => {
   onServer = yes;
+  if (onDevice) return deviceReady;
   if (!yes || spaces.length) return null;
   return new Promise((resolve) => {
     enter = resolve;
@@ -111,6 +125,17 @@ export function isShared(id) {
   return Boolean(home(id));
 }
 
+// True when a file is saved to Downloads instead of opened in a program: in a shared space, and on a phone.
+export function isDownloaded(id) {
+  return onDevice || isShared(id);
+}
+
+// True for a local node in the Android app, where what needs the desktop app is not offered.
+// Without an id it is asked of the board that is open.
+export function keptOnPhone(id) {
+  return onDevice && !(id ? home(id) : openSpace);
+}
+
 // Tells this module which board is showing, so files and links added to it go to the right place.
 export function use(root) {
   openRoot = root;
@@ -130,6 +155,7 @@ function ofRoot(key) {
 async function call(method, path, body, space = null) {
   await ready;
   const target = space || fallback();
+  if (onDevice && !target) return device.request(method, path, body);
   const options = { method, headers: {} };
   if (body instanceof FormData) {
     options.body = body;
@@ -307,12 +333,18 @@ export const api = {
   },
   fetchImage: (url) => stored(openSpace, call('POST', '/api/fetch-image', { url }, openSpace)),
   preview: (url) => call('GET', `/api/preview?url=${encodeURIComponent(url)}`, undefined, openSpace),
-  openFile: (itemId, program) => {
+  openFile: async (itemId, program) => {
     const space = home(itemId);
-    return space ? download(space, itemId) : call('POST', '/api/open', { item: itemId, program });
+    if (space) return download(space, itemId);
+    if (!onDevice) return call('POST', '/api/open', { item: itemId, program });
+    // A phone has no programs to hand a local file to, so it goes to Downloads.
+    await ready;
+    const kept = device.download(itemId);
+    saveAs(kept.blob, kept.name);
+    return { ok: true };
   },
   openUrl: async (url) => {
-    if (!onServer) return call('POST', '/api/open', { url });
+    if (!onServer && !onDevice) return call('POST', '/api/open', { url });
     // Anyone in the space can put a link on a board, so only a real web address is ever opened.
     if (!/^https?:\/\//i.test(String(url))) throw new Error('That cannot be opened');
     window.open(url, '_blank', 'noopener');
@@ -322,7 +354,7 @@ export const api = {
   readText: (itemId) => call('GET', `/api/text/${itemId}`, undefined, home(itemId)),
   writeText: (itemId, text) => call('PUT', `/api/text/${itemId}`, { text }, home(itemId)),
   recognize: async (strokes) => {
-    if (onServer) throw new Error('Handwriting can only be read in the Windows app');
+    if (onServer || onDevice) throw new Error('Handwriting can only be read in the Windows app');
     return call('POST', '/api/recognize', { strokes });
   },
   readSheet: (itemId, sheet) => call('GET', `/api/sheet/${itemId}${sheet ? `?sheet=${encodeURIComponent(sheet)}` : ''}`, undefined, home(itemId)),
@@ -344,13 +376,15 @@ export const api = {
   paintLayer: async (itemId, number) => {
     await ready;
     const space = home(itemId);
+    if (onDevice && !space) return device.layerBlob(itemId, number);
     const path = `/api/paint/${itemId}/layers/${number}`;
     const headers = space ? { Authorization: `Bearer ${space.token}` } : {};
     return blobOf(await fetch(space ? `${space.server}/w/${space.id}${path}` : path, { headers, cache: 'no-store' }));
   },
-  fileBlob: async (address) => blobOf(await fetch(address)),
+  // The address of a file kept on the phone is not a web address: it cannot carry a question mark and what follows.
+  fileBlob: async (address) => blobOf(await fetch(address.startsWith('blob:') ? address.split('?')[0] : address)),
   exportFile: async (file, name) => {
-    if (onServer) {
+    if (onServer || onDevice) {
       saveAs(file, name);
       return { name, folder: 'your downloads' };
     }
@@ -382,6 +416,7 @@ export const api = {
 // The address of a stored file. A shared one has a link of its own, made by the server for that file only.
 export function fileUrl(data) {
   const space = home(data.file);
+  if (!space && onDevice) return device.fileUrl(data.file);
   if (!space) return `/files/${data.file}`;
   if (!STORED.test(data.file) || !FILE_KEY.test(data.key)) return '';
   return `${space.server}/f/${space.id}/${data.file}/${data.key}`;

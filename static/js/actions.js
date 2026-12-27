@@ -1,4 +1,4 @@
-import { api, fileUrl, isShared } from './api.js';
+import { api, fileUrl, isDownloaded, keptOnPhone } from './api.js';
 import { change, create, handlers, here, listeners, record, refresh, remove, select, state } from './canvas.js';
 import { pageKind } from './cards.js';
 import { asUrl, formatTime, isVideo, parseTime, parseVideo, shortUrl, videoTitle, videoUrl } from './links.js';
@@ -320,7 +320,9 @@ async function makeBullet(parentId, kind, noun, typed) {
 // The list of kinds a bullet can be, shown beside the "Add bullet" row of a node.
 function moreSteps(parentId, row, input) {
   if (state.tool !== 'select') return;
-  const entries = NEW_BULLETS.map(([kind, label, noun]) => ({
+  // An Excel sheet and a PDF are made by the desktop app, so a node kept on a phone does not offer them.
+  const kinds = NEW_BULLETS.filter(([kind]) => !keptOnPhone(parentId) || !['xlsx', 'pdf'].includes(kind));
+  const entries = kinds.map(([kind, label, noun]) => ({
     label,
     run: () => {
       const typed = input.value.trim();
@@ -363,8 +365,8 @@ export function stepMenu(parentId, stepId) {
   if (!step) return [];
   const entries = [];
   const inApp = ['text', 'sheet', 'paint'].includes(step.type);
-  // A file in a shared space cannot be opened in a program on this PC, so it is downloaded instead.
-  const shared = isShared(step.id);
+  // A file in a shared space cannot be opened in a program on this PC, so it is downloaded instead. So is any file on a phone.
+  const shared = isDownloaded(step.id);
   const outside = shared ? 'Download' : 'Open file';
   if (step.type !== 'plan') entries.push({ label: step.type === 'file' ? outside : 'Open', run: () => openStep(parentId, stepId) });
   if (inApp) entries.push({ label: shared ? 'Download' : 'Open in another program', run: () => openStep(parentId, stepId, 'default') });
@@ -382,7 +384,7 @@ export function itemMenu(item) {
   const page = type ? pageKind(item.data) : null;
   const holdsFile = type === 'file' || type === 'text';
   const inApp = ['text', 'sheet', 'paint'].includes(page);
-  const shared = isShared(item.id);
+  const shared = isDownloaded(item.id);
 
   if (type === 'board' || type === 'draw' || (inApp && item.data.file)) add('Open', () => openItem(item));
   if (page === 'file' && item.data.file) add(shared ? 'Download' : 'Open file', () => openItem(item));
