@@ -48,6 +48,7 @@ create table if not exists palettes (
 """
 
 HEX = re.compile(r"#[0-9a-f]{6}")
+SOURCE = re.compile(r"[A-Za-z0-9 ._:\[\]-]{0,100}")
 PAGES = {".txt": "text", ".xlsx": "sheet", ".png": "paint"}
 
 
@@ -75,6 +76,14 @@ def clean_hex(value):
     value = str(value).strip().lower()
     if not HEX.fullmatch(value):
         raise Invalid("A colour is written like #3b5bdb")
+    return value
+
+
+def clean_source(value):
+    """Where a colour was picked: a web site's name, kept to plain characters because it is shown on screen."""
+    value = str(value).strip()
+    if not SOURCE.fullmatch(value):
+        raise Invalid("Where a colour came from is a short plain name, such as example.com")
     return value
 
 
@@ -257,10 +266,11 @@ class Store:
     def save_color(self, color_id, value, source=""):
         check_id(color_id)
         value = clean_hex(value)
+        source = clean_source(source)
         with self._write() as db:
             if db.execute("select 1 from colors where hex = ?", (value,)).fetchone() is None:
                 db.execute(
-                    "insert into colors values (?, ?, ?, ?)", (color_id, value, str(source)[:40], time.time())
+                    "insert into colors values (?, ?, ?, ?)", (color_id, value, source, time.time())
                 )
 
     def delete_color(self, color_id):

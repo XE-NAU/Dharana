@@ -74,7 +74,17 @@ A sheet shows up to 500 rows and 52 columns. Formatting, charts and other formul
 
 ### Drawing
 
-A simple painting page: Brush, Eraser, Fill, Line, Box, Oval and Picker, with a size slider, Undo, Redo and Clear. Keys: B, E, G, L, R, O, I, and Ctrl + Z.
+A painting page with layers. The picture is a real `.png` that opens in any program.
+
+- **Tools:** Select (S), Brush (B), Eraser (E), Fill (G), Line (L), Box (R), Oval (O), Picker (I). The brush shows a ring of its own size; the eraser is a square box and rubs out exactly that square.
+- **Two colours:** the left mouse button draws with the primary colour, the right button with the secondary. Click one of the two swatches to choose which the colour wheel changes. X swaps them. The row of ready colours sets the primary with a left click and the secondary with a right click.
+- **Select:** drag to select an area, drag inside it to move it, arrow keys move it by one pixel (ten with Shift). Delete clears it. Ctrl + C, X and V copy, cut and paste, also to and from other programs. Ctrl + A selects everything. Escape, Enter or a click outside sets it down. Crop to selection makes the picture that size.
+- **Layers:** add, duplicate, delete, move up or down, merge down, hide, rename (double-click) and set the opacity. Tools work on the highlighted layer. The Background layer is paper: rubbing it out leaves white. Up to 20 layers.
+- **Size:** drag the handles on the right edge, bottom edge or corner, or press Resize to type a size, from 16 to 4000 pixels. Resize the canvas adds or cuts space around the picture; Stretch the picture scales it.
+- **Zoom:** the − and + buttons, Ctrl + scroll, and the percent button to fit the picture in the window.
+- **Undo and redo:** Ctrl + Z and Ctrl + Y, for everything above.
+
+The layers are kept in a file named `.layers.zip` beside the PNG. If another program changes the PNG, the layers no longer match it and the picture opens as one layer.
 
 ## Colours
 
@@ -87,7 +97,7 @@ Colors in the menu bar opens the Colours page, where palettes are made.
 - **Palette from a picture:** choose a picture, or drop one on the page, to get its main colours.
 - **Save palette:** keeps the palette under its name. Saving again with the same name updates it. Click a saved palette to open it.
 - **Export:** saves the palette to your Downloads folder as a picture (`.png`) or as a list of colour codes (`.txt`).
-- **Save this colour:** keeps the selected colour by itself. Colours sent by the browser extension will be listed here too, once it is built.
+- **Save this colour:** keeps the selected colour by itself. Colours picked with the browser extension are listed here too.
 
 Saved colours and palette colours are offered as pen colours in the Draw tool, and in the colour panel beside every drawing.
 
@@ -124,12 +134,41 @@ Other controls:
 
 Deleted things come back with Ctrl + Z while you stay on the same board, and are removed for good after 30 days. Deleting a top-level node cannot be undone.
 
+## Pick colours from the browser
+
+Dharana comes with a small extension for Chrome and Edge. It lets you pick any colour you see on a web page and saves it in Dharana's saved colours. Firefox is not supported, because it has no eyedropper.
+
+**Install it once**
+
+1. Open Edge and type `edge://extensions` in the address bar (in Chrome: `chrome://extensions`).
+2. Turn on **Developer mode** (a switch on that page).
+3. Press **Load unpacked**.
+4. Choose the `extension` folder inside the Dharana folder and press **Select folder**.
+5. Press the puzzle-piece button on the toolbar and pin "Dharana colour picker", so its button stays visible.
+
+**Use it**
+
+1. Open a web page and press the Dharana button on the toolbar.
+2. Press **Pick a colour from this page**. The pointer becomes a magnifier.
+3. Click the colour you want. Press Esc to cancel.
+
+The colour appears in Dharana within a few seconds, on the Colours page and beside a drawing. Its tooltip says which site it came from.
+
+If Dharana is closed, the colour is kept in the extension and the button shows how many are waiting. They are sent the next time you open the popup, pick another colour, or start the browser while Dharana is open.
+
+The popup also lists your last colours. Click one to copy its code.
+
+**Good to know**
+
+- The eyedropper does not run on browser pages (settings, new tab), the extension store, PDF files, or pages whose address starts with `http://`. The popup tells you when that happens.
+- The extension talks only to Dharana on this computer. It cannot read your pages, and it sends nothing to the internet.
+- If you move the Dharana folder, remove the extension and load it again from the new place.
+
 ## Not built yet
 
 - Shared nodes with an ID and password, synced live between computers
 - One pen that tidies shapes and reads handwriting by itself
 - An Export button for boards
-- Browser extension that sends picked colours to Dharana
 - Android app
 
 ## For developers
@@ -145,6 +184,7 @@ Deleted things come back with Ctrl + Z while you stay on the same board, and are
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
+  - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.
 - Every card, drawing and arrow is one row in the `items` table. A node's bullets are the nodes inside it. A node that holds a file opens the editor for that kind of file.
 

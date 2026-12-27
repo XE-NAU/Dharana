@@ -107,6 +107,18 @@ test('the fill bucket stays inside a closed outline', () => {
   assert.deepEqual(marks(image), ['.......', '.#####.', '.#RRR#.', '.#R#R#.', '.#RRR#.', '.#####.', '.......']);
 });
 
+test('filling an empty layer puts the colour under the soft edge of a stroke', () => {
+  const pixels = new Uint8ClampedArray(7 * 4);
+  pixels.set([0, 0, 0, 60], 2 * 4);
+  pixels.set([0, 0, 0, 160], 3 * 4);
+  pixels.set([0, 0, 0, 255], 4 * 4);
+  assert.ok(floodFill(pixels, 7, 1, 0, 0, [255, 0, 0, 255]));
+  const at = (x) => [...pixels.slice(x * 4, x * 4 + 4)];
+  assert.deepEqual([at(0), at(1)], [[255, 0, 0, 255], [255, 0, 0, 255]]);
+  assert.deepEqual([at(2), at(3)], [[195, 0, 0, 255], [95, 0, 0, 255]]);
+  assert.deepEqual([at(4), at(5), at(6)], [[0, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0]]);
+});
+
 test('the fill bucket floods everything it can reach, and does nothing on its own colour', () => {
   const image = picture(['..#..', '..#..', '.....']);
   floodFill(image.pixels, image.width, image.height, 0, 0, [255, 0, 0, 255]);

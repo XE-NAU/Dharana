@@ -2,6 +2,7 @@ import { addFiles, addLink, setOpenNode } from './actions.js';
 import { api } from './api.js';
 import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
 import { loadColors } from './colors.js';
+import './colorsync.js';
 import { icon } from './icons.js';
 import { setTool } from './input.js';
 import { asUrl } from './links.js';

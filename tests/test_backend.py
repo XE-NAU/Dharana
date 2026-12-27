@@ -1,4 +1,5 @@
 import io
+import json
 import sqlite3
 import struct
 import tempfile
@@ -15,7 +16,7 @@ from xml.etree import ElementTree
 from fastapi.testclient import TestClient
 
 from dharana.app import create_app
-from dharana.files import Files, blank_pdf, check_public, picture_pdf
+from dharana.files import Files, blank_pdf, blank_png, check_public, picture_pdf
 from dharana.ink import lines_of
 from dharana.preview import read_head
 from dharana.store import Invalid, NotFound, Store
@@ -274,6 +275,83 @@ class EditorsTest(unittest.TestCase):
         self.assertEqual(self.client.put(f"/api/paint/{node}", files={"file": ("a.png", b"<html>")}).status_code, 400)
         sheet, _ = self.file_node("xlsx", "Budget")
         self.assertEqual(self.client.put(f"/api/paint/{sheet}", files={"file": ("a.png", drawn)}).status_code, 400)
+
+    def picture(self, mark, width=40, height=30):
+        """A small PNG. The mark makes one picture differ from another of the same size."""
+        raw = blank_png(width, height)
+        return raw[:-12] + mark + raw[-12:]
+
+    def save_layers(self, node, flat, facts, pictures, **more):
+        parts = [("file", ("drawing.png", flat))] + [("layers", ("layer.png", layer)) for layer in pictures]
+        return self.client.put(f"/api/paint/{node}/layers", files=parts, data={"info": json.dumps(facts)}, **more)
+
+    def two_layers(self):
+        paper = {"name": "Background", "visible": True, "opacity": 1.0, "paper": True}
+        ink = {"name": "Ink", "visible": False, "opacity": 0.5, "paper": False}
+        return {"active": 1, "layers": [paper, ink]}
+
+    def test_layers_are_saved_beside_the_flat_picture_and_read_back(self):
+        node, saved = self.file_node("png", "Sketch")
+        none = {"active": 0, "layers": []}
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers").json(), none)
+
+        flat, paper, ink = self.picture(b"flat"), self.picture(b"paper"), self.picture(b"ink")
+        self.assertEqual(self.save_layers(node, flat, self.two_layers(), [paper, ink]).status_code, 200)
+        self.assertEqual(self.client.get(f"/files/{saved['file']}").content, flat)
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers").json(), self.two_layers())
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers/0").content, paper)
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers/1").content, ink)
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers/2").status_code, 404)
+
+        again = {"active": 0, "layers": [{"name": "Only", "visible": True, "opacity": 1.0, "paper": False}]}
+        self.assertEqual(self.save_layers(node, flat, again, [ink]).status_code, 200)
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers").json(), again)
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers/1").status_code, 404)
+
+    def test_layers_are_dropped_once_another_program_changed_the_picture(self):
+        node, saved = self.file_node("png", "Sketch")
+        home = self.folder / "files" / saved["file"]
+        flat = self.picture(b"flat")
+        self.save_layers(node, flat, self.two_layers(), [flat, flat])
+        self.assertTrue((home / ".layers.zip").exists())
+
+        (home / "Sketch.png").write_bytes(self.picture(b"edited elsewhere"))
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers").json(), {"active": 0, "layers": []})
+        self.assertFalse((home / ".layers.zip").exists())
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers/0").status_code, 404)
+        self.assertEqual(self.client.get(f"/files/{saved['file']}").content, self.picture(b"edited elsewhere"))
+
+    def test_layers_that_do_not_fit_the_picture_are_refused(self):
+        node, saved = self.file_node("png", "Sketch")
+        flat = self.picture(b"flat")
+        good = self.two_layers()
+        self.save_layers(node, flat, good, [flat, flat])
+
+        def changed(**fields):
+            return {"active": 1, "layers": [good["layers"][0], {**good["layers"][1], **fields}]}
+
+        many = {"active": 0, "layers": [good["layers"][0]] * 21}
+        refused = [
+            (flat, many, [flat] * 21),
+            (flat, good, [flat]),
+            (flat, good, [flat, self.picture(b"", 41, 30)]),
+            (flat, good, [flat, b"<html>"]),
+            (b"<html>", good, [flat, flat]),
+            (flat, changed(opacity=1.5), [flat, flat]),
+            (flat, changed(name=" "), [flat, flat]),
+            (flat, {**good, "active": 2}, [flat, flat]),
+            (flat, {"layers": "none"}, [flat, flat]),
+        ]
+        for picture, facts, pictures in refused:
+            self.assertEqual(self.save_layers(node, picture, facts, pictures).status_code, 400)
+        self.assertEqual(self.client.get(f"/api/paint/{node}/layers").json(), good)
+        self.assertEqual(self.client.get(f"/files/{saved['file']}").content, flat)
+
+        sheet, _ = self.file_node("xlsx", "Budget")
+        self.assertEqual(self.save_layers(sheet, flat, good, [flat, flat]).status_code, 400)
+        self.assertEqual(self.save_layers(new_id(), flat, good, [flat, flat]).status_code, 404)
+        elsewhere = {"Origin": "http://example.com"}
+        self.assertEqual(self.save_layers(node, flat, good, [flat, flat], headers=elsewhere).status_code, 403)
 
     def test_a_file_node_opens_the_editor_for_its_kind_of_file(self):
         kinds = {}

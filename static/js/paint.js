@@ -1,11 +1,54 @@
 import { api } from './api.js';
-import { createColors } from './colors.js';
 import { floodFill } from './fill.js';
 import { icon } from './icons.js';
+import { colourFor, swapColours, takeColour } from './paintcolors.js';
+import {
+  activeLayer,
+  canDraw,
+  colourAt,
+  doc,
+  flatten,
+  layout,
+  makeLayer,
+  patchBytes,
+  patchSince,
+  pixelsOf,
+  putPatch,
+  putPixels,
+  savedCanvas,
+  setScale,
+  showDoc,
+  sketchCtx,
+  snapshot,
+  spot,
+  wipe,
+} from './paintdoc.js';
+import { canRedo, canUndo, forgetSteps, record, stepBack, stepForth, watchSteps } from './painthistory.js';
+import { paintIcon } from './painticons.js';
+import { drawLayers } from './paintlayers.js';
+import { changedBox, fitScale, nextZoom, stepsBetween } from './paintmath.js';
+import { askSize, cropToSelection, resizeTo } from './paintresize.js';
+import {
+  copiedPicture,
+  copySelected,
+  dragSelect,
+  nudge,
+  overSelection,
+  pastePicture,
+  pressSelect,
+  releaseSelect,
+  removeSelected,
+  selectAll,
+  selection,
+  setSelection,
+  settle,
+  watchSelection,
+} from './paintselect.js';
 import { keyFor, toolFor, watchKeys } from './shortcuts.js';
 import { el, toast } from './ui.js';
 
 const TOOLS = [
+  ['select', 'Select'],
   ['brush', 'Brush'],
   ['eraser', 'Eraser'],
   ['fill', 'Fill'],
@@ -14,34 +57,62 @@ const TOOLS = [
   ['oval', 'Oval'],
   ['picker', 'Picker'],
 ];
-const PAPER = '#ffffff';
-const UNDO_STEPS = 30;
+// These tools show their own size under the pointer instead of the system cursor.
+const SIZED = ['brush', 'eraser', 'line', 'box', 'oval'];
+const SHAPES = ['line', 'box', 'oval'];
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+// A brush smaller than this on the screen would be lost, so its ring is never drawn smaller.
+const SMALLEST_RING = 4;
+// Space kept free around the picture when it is fitted into the window.
+const MARGIN = 64;
 
 const section = document.getElementById('paint');
-const canvas = document.getElementById('paint-canvas');
-const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const stage = document.getElementById('paint-stage');
+const desk = document.getElementById('paint-desk');
+const cursor = document.getElementById('paint-cursor');
 const toolBox = document.getElementById('paint-tools');
 const sizeSlider = document.getElementById('paint-size');
 const sizeLabel = document.getElementById('paint-size-label');
 const status = document.getElementById('paint-state');
+const info = document.getElementById('paint-info');
+const undoButton = document.getElementById('paint-undo');
+const redoButton = document.getElementById('paint-redo');
+const cropButton = document.getElementById('paint-crop');
+const zoomButton = document.getElementById('paint-zoom');
 
 // The picture that is open: { id, dirty, timer }.
 let art = null;
 let tool = 'brush';
-let color = '#1f2328';
 let size = 6;
-let undone = [];
-let redone = [];
+// What the pressed pointer is doing: { tool, colour, from, last, before }.
 let stroke = null;
+// Where the pointer is over the desk, in window pixels, or null when it is elsewhere.
+let pointer = null;
+// While this is true the picture is kept as large as fits in the window.
+let fit = true;
+let saving = Promise.resolve();
+let opened = 0;
+let sizePreview = null;
 
-const colors = createColors(document.getElementById('paint-colors'), (picked) => {
-  color = picked;
-});
-colors.setColor(color);
+function showCursor(at = pointer) {
+  const drawn = Boolean(art && at) && SIZED.includes(tool);
+  cursor.hidden = !drawn;
+  if (!drawn) return;
+  const rect = desk.getBoundingClientRect();
+  const across = Math.max(SMALLEST_RING, size * doc.scale);
+  cursor.classList.toggle('eraser', tool === 'eraser');
+  cursor.style.width = `${across}px`;
+  cursor.style.height = `${across}px`;
+  cursor.style.left = `${at.x - rect.left}px`;
+  cursor.style.top = `${at.y - rect.top}px`;
+}
 
 function setTool(name) {
+  if (name !== 'select') settle();
   tool = name;
+  desk.dataset.tool = name;
   for (const button of toolBox.children) button.classList.toggle('on', button.dataset.tool === name);
+  showCursor();
 }
 
 function nameTools() {
@@ -56,7 +127,7 @@ for (const [name, label] of TOOLS) {
   button.type = 'button';
   button.dataset.tool = name;
   button.dataset.label = label;
-  button.append(icon(name), el('span', '', label));
+  button.append(name === 'select' ? paintIcon('select') : icon(name), el('span', '', label));
   button.addEventListener('click', () => setTool(name));
   toolBox.append(button);
 }
@@ -64,64 +135,130 @@ nameTools();
 watchKeys(nameTools);
 setTool(tool);
 
-const whole = () => ctx.getImageData(0, 0, canvas.width, canvas.height);
-
-function spot(event) {
-  const rect = canvas.getBoundingClientRect();
-  return {
-    x: ((event.clientX - rect.left) * canvas.width) / rect.width,
-    y: ((event.clientY - rect.top) * canvas.height) / rect.height,
-  };
+function zoomTo(scale) {
+  setScale(scale);
+  zoomButton.textContent = `${Math.round(scale * 100)}%`;
+  showCursor();
 }
 
-async function save() {
-  if (!art?.dirty) return;
-  const { id } = art;
-  clearTimeout(art.timer);
-  art.dirty = false;
+function zoomToFit() {
+  if (stage.clientWidth) zoomTo(fitScale(doc.width, doc.height, stage.clientWidth - MARGIN, stage.clientHeight - MARGIN));
+}
+
+function zoomBy(direction) {
+  if (!art) return;
+  fit = false;
+  zoomTo(nextZoom(doc.scale, direction));
+}
+
+// Brings everything around the picture up to date after it changed.
+function refresh() {
+  if (fit) zoomToFit();
+  layout();
+  drawLayers();
+  undoButton.disabled = !canUndo();
+  redoButton.disabled = !canRedo();
+  cropButton.disabled = !selection();
+  info.textContent = `${doc.width} \u00d7 ${doc.height} px`;
+  showCursor();
+}
+
+const asFile = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+
+// The PNG of a layer. It is made again only after the layer changed, because making it takes time.
+async function layerFile(layer) {
+  const canvas = savedCanvas(layer);
+  if (canvas !== layer.canvas) return asFile(canvas);
+  if (layer.kept?.version !== layer.version) {
+    const { version } = layer;
+    layer.kept = { version, file: await asFile(canvas) };
+  }
+  return layer.kept.file;
+}
+
+// Saves the flat picture and its layers together.
+async function saveNow(mine) {
+  if (!mine?.dirty) return;
+  clearTimeout(mine.timer);
+  mine.dirty = false;
   try {
-    const picture = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    await api.savePaint(id, picture);
-    if (art?.id === id && !art.dirty) status.textContent = 'Saved';
+    const facts = doc.layers.map(({ name, visible, opacity, paper }) => ({ name, visible, opacity, paper }));
+    const picture = asFile(flatten());
+    const layers = await Promise.all(doc.layers.map(layerFile));
+    await api.savePaintLayers(mine.id, await picture, { active: doc.active, layers: facts }, layers);
+    if (art === mine && !mine.dirty) status.textContent = 'Saved';
   } catch (error) {
-    if (art?.id === id) art.dirty = true;
+    mine.dirty = true;
     toast(error.message);
   }
 }
 
-function changed(before) {
-  if (before) {
-    undone.push(before);
-    if (undone.length > UNDO_STEPS) undone.shift();
-    redone = [];
-  }
+// One save runs after the other, so an older picture can never land on top of a newer one.
+function save() {
+  const mine = art;
+  saving = saving.then(() => saveNow(mine));
+  return saving;
+}
+
+function autosave() {
+  if (art && stroke) art.timer = setTimeout(autosave, 700);
+  else save();
+}
+
+function changed() {
+  if (!art) return;
+  refresh();
   art.dirty = true;
   status.textContent = 'Saving';
   clearTimeout(art.timer);
-  art.timer = setTimeout(save, 700);
+  art.timer = setTimeout(autosave, 700);
 }
+watchSteps(changed);
+watchSelection(() => {
+  cropButton.disabled = !selection();
+});
 
-function step(from, to) {
-  if (!art || !from.length) return;
-  to.push(whole());
-  ctx.putImageData(from.pop(), 0, 0);
+// Puts a step on the screen: side is 'before' to undo it and 'after' to redo it.
+function apply(step, side) {
+  if (step.patch) putPatch(step.patch, side);
+  if (step.doc) showDoc(step.doc[side]);
+  if (step.prop) step.prop.layer[step.prop.key] = step.prop[side];
+  const layer = step.patch?.layer || step.layer;
+  if (doc.layers.includes(layer)) doc.active = doc.layers.indexOf(layer);
+  setSelection(step.selection[side]);
   changed();
 }
 
-function pen() {
+function undo() {
+  const step = art && !stroke && stepBack();
+  if (step) apply(step, 'before');
+}
+
+function redo() {
+  const step = art && !stroke && stepForth();
+  if (step) apply(step, 'after');
+}
+
+// Makes one step of what a tool changed on a layer. These tools work with nothing selected.
+function remember(patch) {
+  if (patch) record({ patch, selection: { before: null, after: null }, bytes: patchBytes(patch) });
+}
+
+function pen(ctx, colour) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = size;
-  ctx.strokeStyle = tool === 'eraser' ? PAPER : color;
-  ctx.fillStyle = ctx.strokeStyle;
+  ctx.strokeStyle = colour;
+  ctx.fillStyle = colour;
 }
 
-function shape(from, to) {
+function shape(ctx, kind, from, to, colour) {
+  pen(ctx, colour);
   ctx.beginPath();
-  if (tool === 'line') {
+  if (kind === 'line') {
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(to.x, to.y);
-  } else if (tool === 'box') {
+  } else if (kind === 'box') {
     ctx.rect(from.x, from.y, to.x - from.x, to.y - from.y);
   } else {
     ctx.ellipse((from.x + to.x) / 2, (from.y + to.y) / 2, Math.abs(to.x - from.x) / 2, Math.abs(to.y - from.y) / 2, 0, 0, Math.PI * 2);
@@ -129,85 +266,252 @@ function shape(from, to) {
   ctx.stroke();
 }
 
-canvas.addEventListener('pointerdown', (event) => {
-  if (!art || event.button !== 0) return;
+// The eraser is a square, as in Paint. It is stamped at every pixel along the way.
+function rub(layer, from, to) {
+  for (const point of stepsBetween(from, to)) {
+    wipe(layer, Math.round(point.x - size / 2), Math.round(point.y - size / 2), size, size);
+  }
+}
+
+function fill(at, colour) {
+  const layer = activeLayer();
+  const old = pixelsOf(layer);
+  const filled = new ImageData(new Uint8ClampedArray(old.data), doc.width, doc.height);
+  const rgb = [1, 3, 5].map((start) => parseInt(colour.slice(start, start + 2), 16));
+  if (!floodFill(filled.data, doc.width, doc.height, Math.floor(at.x), Math.floor(at.y), [...rgb, 255])) return;
+  const box = changedBox(old.data, filled.data, doc.width, doc.height);
+  if (box) remember(putPixels(layer, filled, box));
+}
+
+function pick(at, button) {
+  const x = Math.floor(at.x);
+  const y = Math.floor(at.y);
+  if (x >= 0 && y >= 0 && x < doc.width && y < doc.height) takeColour(button, colourAt(x, y));
+}
+
+function sketch(at) {
+  sketchCtx.clearRect(0, 0, doc.width, doc.height);
+  shape(sketchCtx, stroke.tool, stroke.from, at, stroke.colour);
+}
+
+desk.addEventListener('pointerdown', (event) => {
+  if (!art || stroke || event.target.closest('.paint-grip')) return;
+  if (event.button !== 0 && event.button !== 2) return;
   const at = spot(event);
-  const before = whole();
   if (tool === 'picker') {
-    const [r, g, b] = ctx.getImageData(Math.floor(at.x), Math.floor(at.y), 1, 1).data;
-    color = `#${[r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('')}`;
-    colors.setColor(color);
+    pick(at, event.button);
     return;
   }
+  if (!canDraw()) return;
   if (tool === 'fill') {
-    const rgb = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16));
-    const filled = floodFill(before.data, canvas.width, canvas.height, Math.floor(at.x), Math.floor(at.y), [...rgb, 255]);
-    if (!filled) return;
-    const old = whole();
-    ctx.putImageData(before, 0, 0);
-    changed(old);
+    fill(at, colourFor(event.button));
     return;
   }
-  canvas.setPointerCapture(event.pointerId);
-  pen();
-  stroke = { from: at, last: at, before };
-  if (tool === 'brush' || tool === 'eraser') {
-    ctx.beginPath();
-    ctx.arc(at.x, at.y, size / 2, 0, Math.PI * 2);
-    ctx.fill();
+  if (tool === 'select' && event.button !== 0) return;
+  desk.setPointerCapture(event.pointerId);
+  const layer = activeLayer();
+  stroke = { tool, colour: colourFor(event.button), from: at, last: at };
+  if (tool === 'select') {
+    pressSelect(at);
+    return;
+  }
+  stroke.before = snapshot(layer);
+  if (tool === 'brush') {
+    pen(layer.ctx, stroke.colour);
+    layer.ctx.beginPath();
+    layer.ctx.arc(at.x, at.y, size / 2, 0, Math.PI * 2);
+    layer.ctx.fill();
+  } else if (tool === 'eraser') {
+    rub(layer, at, at);
+  } else {
+    sketch(at);
   }
 });
 
-canvas.addEventListener('pointermove', (event) => {
-  if (!stroke) return;
+desk.addEventListener('pointermove', (event) => {
+  pointer = event.target.closest('.paint-grip') ? null : { x: event.clientX, y: event.clientY };
+  showCursor();
   const at = spot(event);
-  if (tool === 'brush' || tool === 'eraser') {
-    ctx.beginPath();
-    ctx.moveTo(stroke.last.x, stroke.last.y);
-    ctx.lineTo(at.x, at.y);
-    ctx.stroke();
-    stroke.last = at;
+  desk.classList.toggle('over-area', tool === 'select' && overSelection(at));
+  if (!stroke) return;
+  const layer = activeLayer();
+  if (stroke.tool === 'select') {
+    dragSelect(at);
+  } else if (stroke.tool === 'brush') {
+    layer.ctx.beginPath();
+    layer.ctx.moveTo(stroke.last.x, stroke.last.y);
+    layer.ctx.lineTo(at.x, at.y);
+    layer.ctx.stroke();
+  } else if (stroke.tool === 'eraser') {
+    rub(layer, stroke.last, at);
   } else {
-    ctx.putImageData(stroke.before, 0, 0);
-    shape(stroke.from, at);
+    sketch(at);
   }
+  stroke.last = at;
 });
 
 function finish() {
   if (!stroke) return;
-  changed(stroke.before);
+  const done = stroke;
   stroke = null;
+  if (done.tool === 'select') {
+    releaseSelect();
+    return;
+  }
+  const layer = activeLayer();
+  if (SHAPES.includes(done.tool)) {
+    sketchCtx.clearRect(0, 0, doc.width, doc.height);
+    shape(layer.ctx, done.tool, done.from, done.last, done.colour);
+  }
+  remember(patchSince(layer, done.before));
 }
-canvas.addEventListener('pointerup', finish);
-canvas.addEventListener('pointercancel', finish);
+desk.addEventListener('pointerup', finish);
+desk.addEventListener('pointercancel', finish);
+desk.addEventListener('pointerleave', () => {
+  pointer = null;
+  showCursor();
+});
+desk.addEventListener('contextmenu', (event) => event.preventDefault());
 
 sizeSlider.addEventListener('input', () => {
   size = Number(sizeSlider.value);
   sizeLabel.textContent = sizeSlider.value;
+  // The pointer is on the slider now, so the new size is shown in the middle of the stage for a moment.
+  const rect = stage.getBoundingClientRect();
+  showCursor({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+  clearTimeout(sizePreview);
+  sizePreview = setTimeout(showCursor, 900);
 });
-document.getElementById('paint-undo').addEventListener('click', () => step(undone, redone));
-document.getElementById('paint-redo').addEventListener('click', () => step(redone, undone));
-document.getElementById('paint-clear').addEventListener('click', () => {
-  if (!art) return;
-  const before = whole();
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  changed(before);
+
+function clear() {
+  if (!art || !canDraw()) return;
+  settle();
+  const layer = activeLayer();
+  const before = snapshot(layer);
+  wipe(layer, 0, 0, doc.width, doc.height);
+  remember(patchSince(layer, before));
+}
+
+function selectEverything() {
+  if (!canDraw()) return;
+  setTool('select');
+  selectAll();
+}
+
+function cut() {
+  if (copySelected()) removeSelected();
+}
+
+// The picture pixel at the top left corner of what can be seen, where a pasted picture is put.
+function cornerInView() {
+  const seen = stage.getBoundingClientRect();
+  const at = spot({ clientX: seen.left, clientY: seen.top });
+  return { x: Math.max(0, Math.floor(at.x)), y: Math.max(0, Math.floor(at.y)) };
+}
+
+function paste(picture) {
+  if (!canDraw()) return;
+  setTool('select');
+  const at = cornerInView();
+  // As in Paint, the canvas grows when the pasted picture does not fit on it.
+  const width = Math.max(doc.width, at.x + picture.width);
+  const height = Math.max(doc.height, at.y + picture.height);
+  const grows = width > doc.width || height > doc.height;
+  const problem = grows ? resizeTo(width, height, false) : '';
+  pastePicture(picture, at);
+  if (problem) toast('The pasted picture is too large for the canvas. What lies outside the canvas is cut off when it is set down.');
+  else if (grows) toast('The canvas was made larger to hold the pasted picture.');
+}
+
+undoButton.addEventListener('click', undo);
+redoButton.addEventListener('click', redo);
+cropButton.addEventListener('click', () => {
+  if (art) cropToSelection();
+});
+document.getElementById('paint-resize').addEventListener('click', () => {
+  if (art) askSize();
+});
+document.getElementById('paint-clear').addEventListener('click', clear);
+document.getElementById('paint-zoom-out').addEventListener('click', () => zoomBy(-1));
+document.getElementById('paint-zoom-in').addEventListener('click', () => zoomBy(1));
+zoomButton.addEventListener('click', () => {
+  fit = true;
+  if (art) zoomToFit();
 });
 document.getElementById('paint-outside').addEventListener('click', async () => {
   await save();
   if (art) api.openFile(art.id, 'default').catch((error) => toast(error.message));
 });
 
+// A button clicked with the mouse lets go of the keys again. Otherwise the next Enter or Space
+// would press it a second time, and a focus ring would stay on it while shortcuts are used.
+section.addEventListener('click', (event) => {
+  if (event.detail && !event.target.closest('dialog')) event.target.closest('button')?.blur();
+});
+
+stage.addEventListener(
+  'wheel',
+  (event) => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    zoomBy(event.deltaY < 0 ? 1 : -1);
+  },
+  { passive: false },
+);
+new ResizeObserver(() => {
+  if (art && fit) zoomToFit();
+}).observe(stage);
+
+// True while the keys belong to a field or a dialog and not to the picture.
+function typing() {
+  if (document.querySelector('dialog[open]')) return true;
+  const active = document.activeElement;
+  return Boolean(active?.isContentEditable || active?.matches('input:not([type="range"]), textarea, select'));
+}
+
 window.addEventListener('keydown', (event) => {
-  if (!art || section.hidden || event.target.closest('input:not([type="range"]), dialog')) return;
+  if (!art || section.hidden || stroke || typing()) return;
   const key = event.key.toLowerCase();
   const command = event.ctrlKey || event.metaKey;
-  if (command && key === 'z') step(event.shiftKey ? redone : undone, event.shiftKey ? undone : redone);
-  else if (command && key === 'y') step(redone, undone);
-  else if (!command && !event.altKey && TOOLS.some((entry) => entry[0] === toolFor('paint', key))) setTool(toolFor('paint', key));
+  const arrow = ARROWS[event.key];
+  const far = event.shiftKey ? 10 : 1;
+  const onSlider = Boolean(document.activeElement?.matches('input[type="range"]'));
+  const named = toolFor('paint', key);
+
+  if (command && key === 'z' && event.shiftKey) redo();
+  else if (command && key === 'z') undo();
+  else if (command && key === 'y') redo();
+  else if (command && key === 'a') selectEverything();
+  else if (command && key === 'c') copySelected();
+  else if (command && key === 'x') cut();
+  else if (command || event.altKey) return;
+  else if (arrow && selection() && !onSlider) nudge(arrow[0] * far, arrow[1] * far);
+  else if ((key === 'delete' || key === 'backspace') && selection()) removeSelected();
+  else if ((key === 'escape' || key === 'enter') && selection()) settle();
+  else if (named === 'swap') swapColours();
+  else if (TOOLS.some((entry) => entry[0] === named)) setTool(named);
   else return;
   event.preventDefault();
+});
+
+// Ctrl + V. A picture copied in another program comes first, then what was copied here.
+document.addEventListener('paste', async (event) => {
+  if (!art || section.hidden || stroke || typing()) return;
+  event.preventDefault();
+  const mine = art;
+  const file = [...event.clipboardData.files].find((entry) => entry.type.startsWith('image/'));
+  let picture = copiedPicture();
+  if (file) {
+    try {
+      picture = await createImageBitmap(file);
+    } catch {
+      picture = null;
+    }
+  }
+  if (art !== mine) return;
+  if (picture) paste(picture);
+  else if (file) toast('That picture could not be pasted.');
+  else toast('There is no picture to paste. Copy a picture, or a selected area, first.');
 });
 
 export async function close() {
@@ -217,24 +521,59 @@ export async function close() {
   await leaving;
 }
 
+async function loadPicture(address) {
+  const picture = new Image();
+  picture.src = address;
+  await picture.decode();
+  return picture;
+}
+
+function layerFrom(picture, facts) {
+  const layer = makeLayer(picture.naturalWidth, picture.naturalHeight, facts);
+  layer.ctx.drawImage(picture, 0, 0);
+  return layer;
+}
+
+// The layers saved beside the PNG, or null when there are none to use.
+async function storedLayers(id) {
+  try {
+    const stored = await api.paintLayers(id);
+    if (!stored.layers.length) return null;
+    const now = Date.now();
+    const pictures = await Promise.all(stored.layers.map((facts, index) => loadPicture(`/api/paint/${id}/layers/${index}?now=${now}`)));
+    return { layers: stored.layers.map((facts, index) => layerFrom(pictures[index], facts)), active: stored.active };
+  } catch {
+    return null;
+  }
+}
+
+// A picture without saved layers opens as one layer of paper.
+async function flatLayer(node) {
+  try {
+    const picture = await loadPicture(`/files/${node.file}?now=${Date.now()}`);
+    return { layers: [layerFrom(picture, { name: 'Background', paper: true })], active: 0 };
+  } catch {
+    return null;
+  }
+}
+
 export async function open(id, node) {
   if (art?.id === id) return;
   await close();
-  undone = [];
-  redone = [];
+  opened += 1;
+  const mine = opened;
   status.textContent = '';
-  const picture = new Image();
-  picture.src = `/files/${node.file}?now=${Date.now()}`;
-  try {
-    await picture.decode();
-  } catch {
+  const found = (await storedLayers(id)) || (await flatLayer(node));
+  if (mine !== opened) return;
+  if (!found) {
     toast('That picture could not be opened.');
     return;
   }
-  canvas.width = picture.naturalWidth;
-  canvas.height = picture.naturalHeight;
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(picture, 0, 0);
+  forgetSteps();
+  setSelection(null);
+  const { width, height } = found.layers[0].canvas;
+  showDoc({ width, height, layers: found.layers, active: found.active });
   art = { id, dirty: false, timer: null };
+  fit = true;
+  refresh();
 }
