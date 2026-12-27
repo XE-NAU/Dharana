@@ -2,12 +2,13 @@
 # Build from the top folder of the project: docker build -t dharana-server .
 FROM python:3.12-slim
 
-# DHARANA_DATA is where a volume is mounted. DHARANA_PROXY=1 says the server sits behind the host's proxy,
-# so a visitor's address is read from the header the proxy adds. The host sets PORT itself.
+# DHARANA_DATA is where a volume is mounted. The host sets PORT itself.
+# Two things are left for the person who runs it, and the server says so in its log when it starts:
+# DHARANA_INVITE, the code that creating a shared space needs (with none set, nobody can create one), and
+# DHARANA_ADDRESS_HEADER, the header in which the host's proxy puts a visitor's address.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DHARANA_DATA=/data \
-    DHARANA_PROXY=1 \
     PORT=8080
 
 WORKDIR /app

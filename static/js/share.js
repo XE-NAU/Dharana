@@ -19,6 +19,7 @@ const QUIET_TOO_LONG = 70000;
 const SEND_EVERY = 120;
 const POINTS_AT_ONCE = 2000;
 const BAD_TOKEN = 4401;
+const GONE = 4410;
 const EDITORS = { text, sheet, paint };
 const OUTSIDE_BUTTONS = ['writer-notepad', 'sheet-outside', 'paint-outside'];
 const MARKS = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting' };
@@ -41,6 +42,7 @@ const live = new Map();
 // True when the server itself serves this page, and whether it wants an invite code for a new space.
 let onServer = false;
 let wantsInvite = true;
+let canCreate = true;
 let signIn = null;
 
 function openRoot() {
@@ -111,7 +113,8 @@ function render() {
   const create = el('button', '', 'Create a shared space');
   create.type = 'button';
   create.addEventListener('click', () => openForm(true));
-  box.append(join, create);
+  box.append(join);
+  if (canCreate) box.append(create);
   showStatus();
 }
 
@@ -120,6 +123,7 @@ function spaceMenu(entry) {
     { label: 'New node', run: () => newRoot(entry) },
     { label: 'Copy ID', run: () => copyId(entry.space) },
     { label: 'Leave', run: () => leave(entry), danger: true },
+    { label: 'Delete this shared space', run: () => openDelete(entry), danger: true },
   ];
 }
 
@@ -239,6 +243,10 @@ function lost(entry, socket, code) {
   entry.socket = null;
   if (code === BAD_TOKEN) {
     signedOut(entry.space);
+    return;
+  }
+  if (code === GONE) {
+    deleted(entry.space);
     return;
   }
   entry.mark = 'reconnecting';
@@ -442,6 +450,55 @@ function signedOut(space) {
   toast(`You were signed out of "${space.id}". Join it again with its password.`);
 }
 
+function deleted(space) {
+  if (!spaces.includes(space)) return;
+  drop(space);
+  toast(`The shared space "${space.id}" was deleted, for everyone.`);
+}
+
+// Deleting a whole space asks for its password again, so a device left open cannot be used to do it.
+function openDelete(entry) {
+  const { space } = entry;
+  const dialog = el('dialog', 'share-dialog');
+  const close = () => {
+    dialog.close();
+    dialog.remove();
+  };
+  const form = el('form', 'share-form');
+  form.noValidate = true;
+  const password = field(form, 'Password of this shared space', 'password', 'password');
+  const problem = el('p', 'share-error');
+  problem.hidden = true;
+  const buttons = el('div', 'share-buttons');
+  const no = el('button', '', 'Cancel');
+  no.type = 'button';
+  no.addEventListener('click', close);
+  const ok = el('button', 'primary danger', 'Delete for everyone');
+  ok.type = 'submit';
+  buttons.append(no, ok);
+  form.append(problem, buttons);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    problem.hidden = true;
+    ok.disabled = true;
+    try {
+      await askServer(space.server, `/api/spaces/${space.id}/delete`, { password: password.value }, space.token);
+      close();
+      deleted(space);
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+    }
+    ok.disabled = false;
+  });
+  const lead = 'This removes the shared space and everything in it, for everyone in it. It cannot be undone. Write its password to go on.';
+  dialog.append(el('h2', '', `Delete "${space.id}"?`), el('p', '', lead), form);
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  password.focus();
+}
+
 async function leave(entry) {
   const sure = await ask({
     title: `Leave "${entry.space.id}"?`,
@@ -581,7 +638,9 @@ function showSignIn(create = false) {
   const other = el('button', 'signin-other', create ? 'I already have an ID and password' : 'Create a new shared space');
   other.type = 'button';
   other.addEventListener('click', () => showSignIn(!create));
-  card.append(el('h1', '', 'Dharana'), el('p', '', lead), form, other);
+  card.append(el('h1', '', 'Dharana'), el('p', '', lead), form);
+  // A server with no invite code set takes no new spaces, so creating one is not offered there.
+  if (canCreate) card.append(other);
   signIn.append(card);
   document.body.append(signIn);
   form.elements.space.focus();
@@ -677,11 +736,12 @@ config.then((found) => {
   onServer = found.mode === 'server';
   if (!onServer) return;
   wantsInvite = Boolean(found.invite);
+  canCreate = found.create !== false;
   // No local nodes on the server: the Local list, its label and its button are taken out of view.
   document.body.classList.add('hosted');
   const local = document.getElementById('roots');
   for (const part of [local, local?.previousElementSibling, document.getElementById('new-root')]) if (part) part.hidden = true;
-  showStatus();
+  render();
   if (!spaces.length) showSignIn();
   else goToFirst();
 });

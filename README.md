@@ -151,13 +151,13 @@ Deleted things come back with Ctrl + Z while you stay on the same board, and are
 
 A shared space is a set of nodes kept on a server, so several computers can work in it at once. It has an ID and a password. Anyone who has both can open it and change what is in it.
 
-In the sidebar under **Shared**, choose **Create a shared space** or **Join a shared space** and give the server address, the ID and the password. The space is then listed with its nodes, a mark that says Live or Reconnecting, and how many people are in it. Its menu has New node, Copy ID and Leave. A local node's menu has **Copy to shared space**.
+In the sidebar under **Shared**, choose **Create a shared space** or **Join a shared space** and give the server address, the ID and the password. The space is then listed with its nodes, a mark that says Live or Reconnecting, and how many people are in it. Its menu has New node, Copy ID, Leave and Delete this shared space. Deleting asks for the password again and removes the space and everything in it for everyone. A local node's menu has **Copy to shared space**.
 
 A shared board works like a local one. What other people do appears at once, including a line while it is being drawn. Text files and drawings are saved whole: if someone saves the file you are changing, you are asked whether to load their version or keep yours. Excel cells from both people are kept. A file in a shared space is downloaded instead of opened in another program.
 
 The same server also shows Dharana in a web browser: open its address, sign in with the ID and password, and work in the space from any computer or phone.
 
-Not there yet: changing a space's password, deleting a space, and seeing who is in it. Two people cannot type in the same text file letter by letter.
+Not there yet: changing a space's password and seeing who is in it. Two people cannot type in the same text file letter by letter.
 
 ### Running the server
 
@@ -167,14 +167,17 @@ Not there yet: changing a space's password, deleting a space, and seeing who is 
 |---|---|---|
 | `PORT` | port to listen on | 8080 |
 | `DHARANA_DATA` | folder that keeps everything | `data` |
-| `DHARANA_INVITE` | code needed to create a space | none |
+| `DHARANA_INVITE` | code needed to create a space. With none set, nobody can create one | none |
+| `DHARANA_OPEN` | `1` lets anyone who can reach the server create spaces, for a home network | off |
+| `DHARANA_ADDRESS_HEADER` | the header in which the host's proxy puts a visitor's address | none |
 | `DHARANA_MAX_UPLOAD_MB` | biggest file | 25 |
 | `DHARANA_SPACE_MB` | storage per space | 200 |
 | `DHARANA_MAX_SPACES` | number of spaces | 20 |
-| `DHARANA_PROXY` | `1` when behind a host's proxy | off |
-| `DHARANA_SECRET` | key for file links | made and kept in the data folder |
+| `DHARANA_SECRET` | key for file links, at least 32 characters | made and kept in the data folder |
 
 The `Dockerfile` and `railway.json` host it on Railway with a volume mounted at `/data`. To back up, copy the data folder. Run one copy of the server only.
+
+When it starts, the server's log says who can create spaces and how it finds a visitor's address. A shared space holds at most 5,000 stored files, and a board at most 5,000 items.
 
 ## Pick colours from the browser
 Dharana comes with a small extension for Chrome and Edge. It lets you pick any colour you see on a web page and saves it in Dharana's saved colours. Firefox is not supported, because it has no eyedropper.

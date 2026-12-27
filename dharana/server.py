@@ -5,6 +5,7 @@ import json
 import math
 import os
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -23,8 +24,8 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from .accounts import SPACE_ID, Accounts, Refused, Slowdown
-from .app import KEEP_DELETED, create_app, static_folder
-from .files import MAX_UPLOAD, STORED_NAME, Files
+from .app import KEEP_DELETED, MAX_SAVED, PICKED, create_app, static_folder
+from .files import LAYERS, MAX_UPLOAD, STORED_NAME, Files
 from .hub import Hub
 from .store import Invalid, Store
 
@@ -39,8 +40,26 @@ OTHER_BODY = MB
 FETCHES = 120
 MAX_DATA = 512 * 1024
 MAX_SHEET = 10 * MB
+# Even an empty stored file takes a folder on the disk, so each one counts for at least this much.
+MIN_FILE = 8 * 1024
+MAX_FILES = 5000
+MAX_PALETTES = 200
+# A board is sent to the screen whole, with the bullets of its cards, so it may only hold so much.
+MAX_BOARD_ITEMS = 5000
+MAX_BOARD_BYTES = 16 * MB
+MAX_BULLETS = 5000
+# How long a request may wait for its turn, and how long its body may take to arrive or its answer to be read.
+WAIT = 15
+SLOW_SECONDS = 180
 FULL = "This shared space is full. Delete a whole node from the sidebar to make room."
+TOO_MANY_FILES = "This shared space holds as many files as it can. Delete a node that has files in it to make room."
+BOARD_FULL = "This board holds as much as it can. Put new things in another node or on another whiteboard."
+BUSY = "The server is busy. Try again in a moment."
 WRONG = "The ID or password is not right."
+CLOSED = (
+    "This server does not take new shared spaces: no invite code has been set on it."
+    " Ask the person who runs it, or join a shared space that already exists."
+)
 
 # The page that sent the request now being handled, so its own change is not sent back to it.
 asking = ContextVar("asking", default="")
@@ -51,8 +70,13 @@ SHARED_ROUTES = (
     "/api/notebooks", "/api/items", "/api/files", "/api/fetch-image", "/api/new-file", "/api/pdf",
     "/api/text/", "/api/sheet/", "/api/paint/", "/api/discard", "/api/preview", "/api/colors", "/api/palettes/",
 )
-# Reading these can take long or much memory, so only a few run at once.
-HEAVY = ("/api/fetch-image", "/api/preview", "/api/sheet/")
+# Two routes under those are left out all the same. Picking a colour with the browser extension belongs to the
+# user's own PC. Saving a drawing as one flat picture is no longer done by the app (it saves the layers with it),
+# and was the one way of writing a file whose size could not be checked against the room left.
+NOT_SHARED = (PICKED, "/api/paint/{item_id}")
+# Reading these can take long or much memory, so each space runs one at a time and the server a few.
+FETCHED = ("/api/fetch-image", "/api/preview")
+HEAVY = FETCHED + ("/api/sheet/",)
 # Changes to one stored file are made one at a time, so two people saving at once cannot spoil it.
 FILE_EDITS = ("/api/text/", "/api/sheet/", "/api/paint/")
 
@@ -68,7 +92,11 @@ PICTURES = {
     ".ico": "image/x-icon",
 }
 SHEETS = (".xlsx", ".xlsm", ".xltx", ".xltm")
-TEXTS = {"title", "name", "text", "url", "link", "file", "key", "type", "video", "subtitle", "color", "from", "to", "textFont"}
+# The parts of an item that have to be text, and how long each may be.
+TEXTS = {
+    "title": 500, "name": 255, "subtitle": 2000, "url": 2000, "link": 2000, "text": MAX_DATA, "file": 64, "key": 64,
+    "type": 20, "video": 64, "color": 32, "from": 64, "to": 64, "textFont": 64,
+}
 NUMBERS = {"size", "fontSize", "start", "width", "textSize"}
 
 PAGE_HEADERS = {
@@ -86,21 +114,25 @@ PAGE_HEADERS = {
 
 @dataclass
 class Settings:
+    # New spaces need this code. With no code, nobody can create one unless open says anyone may.
     invite: str = ""
+    open: bool = False
     max_upload: int = 25 * MB
     max_space: int = 200 * MB
     max_spaces: int = 20
-    behind_proxy: bool = False
+    # The header in which the host's proxy puts a visitor's address. Empty when no proxy is in front.
+    address_header: str = ""
 
 
 def settings_from_environment():
     env = os.environ
     return Settings(
         invite=env.get("DHARANA_INVITE", ""),
+        open=env.get("DHARANA_OPEN", "") == "1",
         max_upload=int(env.get("DHARANA_MAX_UPLOAD_MB", 25)) * MB,
         max_space=int(env.get("DHARANA_SPACE_MB", 200)) * MB,
         max_spaces=int(env.get("DHARANA_MAX_SPACES", 20)),
-        behind_proxy=env.get("DHARANA_PROXY", "") == "1",
+        address_header=env.get("DHARANA_ADDRESS_HEADER", "").strip(),
     )
 
 
@@ -121,6 +153,8 @@ def check_data(data):
             continue
         if name in TEXTS and not isinstance(value, str):
             raise Invalid(f"The {name} of an item has to be text")
+        if name in TEXTS and len(value) > TEXTS[name]:
+            raise Invalid(f"The {name} of an item is too long. It can be at most {TEXTS[name]} characters.")
         if name in NUMBERS and not is_number(value):
             raise Invalid(f"The {name} of an item has to be a number")
         if name == "points":
@@ -176,6 +210,46 @@ class SharedStore(Store):
             pages = db.execute("pragma page_count").fetchone()[0] - db.execute("pragma freelist_count").fetchone()[0]
             return pages * db.execute("pragma page_size").fetchone()[0]
 
+    def used_files(self):
+        """The stored names that any item, deleted or not, still points to."""
+        names = set()
+        with self._db() as db:
+            for row in db.execute("select data from items where instr(data, '\"file\"') > 0"):
+                names.update(STORED_NAME.findall(row[0]))
+        return names
+
+    def check_board(self, notebook_id, parent_id, more, adding):
+        """Refuses what would make one board hold more than may be sent to a screen at once."""
+        with self._db() as db:
+            count, size = db.execute(
+                "select count(*), coalesce(sum(length(data)), 0) from items"
+                " where notebook_id = ? and parent_id is ? and deleted = 0",
+                (notebook_id, parent_id),
+            ).fetchone()
+        if size + more > MAX_BOARD_BYTES or (adding and count >= MAX_BOARD_ITEMS):
+            raise Invalid(BOARD_FULL)
+
+    def check_bullets(self, notebook_id, parent_id):
+        """A new bullet is also sent with the board its card is on, so the cards there may only have so many."""
+        with self._db() as db:
+            card = db.execute("select parent_id from items where id = ?", (parent_id,)).fetchone()
+            if card is None:
+                return
+            count = db.execute(
+                "select count(*) from items as card join items as bullet"
+                " on bullet.notebook_id = card.notebook_id and bullet.parent_id = card.id"
+                " where card.notebook_id = ? and card.parent_id is ? and card.kind = 'node' and card.deleted = 0"
+                " and bullet.kind = 'node' and bullet.deleted = 0",
+                (notebook_id, card[0]),
+            ).fetchone()[0]
+        if count >= MAX_BULLETS:
+            raise Invalid(BOARD_FULL)
+
+    def check_added(self, notebook_id, parent_id, kind, more):
+        self.check_board(notebook_id, parent_id, more, True)
+        if kind == "node" and parent_id is not None:
+            self.check_bullets(notebook_id, parent_id)
+
     def create_notebook(self, notebook_id, name):
         with self.lock:
             self.space.check_room()
@@ -197,9 +271,11 @@ class SharedStore(Store):
 
     def create_item(self, item):
         check_box(item)
-        check_data(item.get("data") or {})
+        data = item.get("data") or {}
+        check_data(data)
         with self.lock:
             self.space.check_room()
+            self.check_added(item["notebook_id"], item.get("parent_id"), item["kind"], len(json.dumps(data)))
             made = super().create_item(item)
             self.space.tell({"type": "item", "item": made, "new": True, "deleted": False, "saved": False})
         return made
@@ -209,18 +285,39 @@ class SharedStore(Store):
         data = changes.get("data") or {}
         check_data(data)
         with self.lock:
-            if data:
+            with self._db() as db:
+                row = db.execute("select notebook_id, parent_id, kind, length(data) from items where id = ?", (item_id,)).fetchone()
+            if row and data:
                 self.space.check_room()
-                with self._db() as db:
-                    row = db.execute("select length(data) from items where id = ?", (item_id,)).fetchone()
-                if row and row[0] + len(json.dumps(data)) > MAX_DATA:
+                more = len(json.dumps(data))
+                if row[3] + more > MAX_DATA:
                     raise Invalid("That is too much to keep in one item")
+                self.check_board(row[0], row[1], more, False)
+            if row and changes.get("deleted") is False:
+                # Bringing a deleted item back puts it on its board again.
+                self.check_added(row[0], row[1], row[2], 0)
             item = super().update_item(item_id, changes)
             with self._db() as db:
                 deleted = bool(db.execute("select deleted from items where id = ?", (item_id,)).fetchone()[0])
             # A new size means the file this node holds was saved again or swapped for another.
-            self.space.tell({"type": "item", "item": item, "new": False, "deleted": deleted, "saved": "size" in data})
+            saved = "size" in data
+            if saved:
+                self.space.recount(item["data"].get("file"))
+            self.space.tell({"type": "item", "item": item, "new": False, "deleted": deleted, "saved": saved})
         return item
+
+    def save_color(self, color_id, value, source=""):
+        self.space.check_room()
+        if len(self.colors()["saved"]) >= MAX_SAVED:
+            raise Invalid("There are too many saved colours. Remove some first.")
+        super().save_color(color_id, value, source)
+
+    def save_palette(self, palette_id, name, colors):
+        self.space.check_room()
+        others = [palette for palette in self.colors()["palettes"] if palette["id"] != palette_id]
+        if len(others) >= MAX_PALETTES:
+            raise Invalid("There are too many palettes. Remove some first.")
+        super().save_palette(palette_id, name, colors)
 
 
 class SharedFiles(Files):
@@ -229,33 +326,70 @@ class SharedFiles(Files):
     def __init__(self, folder, space):
         super().__init__(folder)
         self.space = space
+        # One file is taken in at a time, so several arriving together cannot each use the same last bit of room.
+        self.saving = threading.Lock()
 
     def save(self, stream, name, limit=MAX_UPLOAD):
-        limit = min(limit, self.space.settings.max_upload)
-        room = self.space.room()
-        try:
-            saved = super().save(stream, name, min(limit, max(room, 0)))
-        except Invalid:
-            if room < limit:
-                raise Invalid(FULL)
-            raise
-        if saved["name"].lower().endswith(SHEETS) and unpacked_size(self.path_of(saved["file"])) > MAX_SHEET:
-            self.remove([saved["file"]])
-            raise Invalid(f"That Excel file is too big to open here. The limit is {MAX_SHEET // MB} MB when unpacked.")
-        self.space.grew(saved["size"])
+        with self.saving:
+            self.space.check_room()
+            if self.space.file_count() >= MAX_FILES:
+                raise Invalid(TOO_MANY_FILES)
+            limit = min(limit, self.space.settings.max_upload)
+            room = self.space.room()
+            try:
+                saved = super().save(stream, name, min(limit, room))
+            except Invalid:
+                if room < limit:
+                    raise Invalid(FULL)
+                raise
+            if saved["name"].lower().endswith(SHEETS) and unpacked_size(self.path_of(saved["file"])) > MAX_SHEET:
+                self.remove([saved["file"]])
+                raise Invalid(f"That Excel file is too big to open here. The limit is {MAX_SHEET // MB} MB when unpacked.")
+            self.space.recount(saved["file"])
         saved["key"] = self.space.sign(saved["file"])
         return saved
 
     def editable(self, stored, ending):
         self.space.check_room()
+        path = self.path_of(stored)
+        # The first change keeps a copy of the file as it was, and that copy needs room too.
+        if not (path.parent / "original").exists() and path.stat().st_size > self.space.room():
+            raise Invalid(FULL)
+        # A change to a sheet can add as much as the request that carries it, so that much has to be free.
+        if ending in SHEETS and self.space.room() < OTHER_BODY:
+            raise Invalid(FULL)
         path = super().editable(stored, ending)
+        self.space.recount(stored)
         if ending in SHEETS and unpacked_size(path) > MAX_SHEET:
             raise Invalid("This Excel file has grown too big to change here. Download it and use Excel.")
         return path
 
-    def write_text(self, stored, text):
+    def check_growth(self, old, new):
+        """Refuses a save that would make a file bigger by more than the room that is left."""
         self.space.check_room()
-        return super().write_text(stored, text)
+        if new - old > self.space.room():
+            raise Invalid(FULL)
+
+    def write_text(self, stored, text):
+        # Each line end may become one byte longer when the text is written.
+        self.check_growth(self.path_of(stored).stat().st_size, len(text.encode("utf-8")) + text.count("\n"))
+        size = super().write_text(stored, text)
+        self.space.recount(stored)
+        return size
+
+    def save_drawing(self, stored, picture, facts, pictures):
+        path = self.path_of(stored)
+        kept = path.parent / LAYERS
+        old = path.stat().st_size + (kept.stat().st_size if kept.exists() else 0)
+        # The few KB are for what the file of layers needs besides the pictures themselves.
+        self.check_growth(old, len(picture) + sum(len(layer) for layer in pictures) + 4096)
+        super().save_drawing(stored, picture, facts, pictures)
+        self.space.recount(stored)
+
+    def remove(self, names):
+        super().remove(names)
+        for name in names:
+            self.space.recount(name)
 
     def response(self, stored, download=False):
         path = self.path_of(stored)
@@ -263,6 +397,8 @@ class SharedFiles(Files):
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
             "Access-Control-Allow-Origin": "*",
+            # The desktop page reads the file's own name from here when it downloads it.
+            "Access-Control-Expose-Headers": "Content-Disposition",
             "Cross-Origin-Resource-Policy": "cross-origin",
             "Cache-Control": "private, no-cache",
         }
@@ -287,13 +423,19 @@ class Space:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.store = SharedStore(self.folder / "dharana.db", self)
         self.files = SharedFiles(self.folder / "files", self)
+        # One change to a stored file at a time and one slow piece of work at a time. Three such requests may be
+        # in hand at once, each held in memory with its answer, from the first byte in to the last byte out.
         self.editing = asyncio.Lock()
-        self.size = 0
-        self.measured = -1000
-        self.purged = time.time()
+        self.heavy = asyncio.Semaphore(1)
+        self.in_hand = asyncio.Semaphore(3)
+        # What each stored file takes on the disk, by its stored name, and when all of them were last looked at.
+        self.sizes = {}
+        self.measured = -100000
+        self.counting = threading.Lock()
         self.app = create_app(self.folder, launch=refuse, downloads=self.folder / "downloads", shared=self)
         routes = self.app.router.routes
-        routes[:] = [route for route in routes if getattr(route, "path", "").startswith(SHARED_ROUTES)]
+        routes[:] = [route for route in routes if shared_route(getattr(route, "path", ""))]
+        self.purge()
 
     def sign(self, stored):
         return self.server.sign(self.id, stored)
@@ -301,37 +443,79 @@ class Space:
     def tell(self, message):
         from_thread.run_sync(self.server.hub.publish, self.id, message, asking.get())
 
-    def used(self):
-        """Bytes this space takes on the disk. Measured again every few seconds at most."""
-        now = time.monotonic()
-        if now - self.measured > 15:
-            self.size = self.store.size() + folder_size(self.folder / "files")
-            self.measured = now
-        return self.size
+    def measure(self):
+        """Looks at every stored file again, in case the count has drifted."""
+        sizes = {}
+        with os.scandir(self.folder / "files") as found:
+            for entry in found:
+                if entry.is_dir():
+                    sizes[entry.name] = max(folder_size(entry.path), MIN_FILE)
+        with self.counting:
+            self.sizes = sizes
+            self.measured = time.monotonic()
 
-    def grew(self, size):
-        self.size += size
+    def recount(self, stored):
+        """Looks again at one stored file, after it was written to or removed."""
+        if not isinstance(stored, str) or not STORED_NAME.fullmatch(stored):
+            return
+        folder = self.folder / "files" / stored
+        with self.counting:
+            if folder.is_dir():
+                self.sizes[stored] = max(folder_size(folder), MIN_FILE)
+            else:
+                self.sizes.pop(stored, None)
+
+    def file_count(self):
+        self.used()
+        return len(self.sizes)
+
+    def used(self):
+        """Bytes this space takes on the disk: its nodes and items, and its stored files."""
+        if time.monotonic() - self.measured > 600:
+            self.measure()
+        with self.counting:
+            return self.store.size() + sum(self.sizes.values())
 
     def room(self):
-        return self.settings.max_space - self.used()
+        return max(self.settings.max_space - self.used(), 0)
 
     def check_room(self):
         if self.room() <= 0:
             raise Invalid(FULL)
 
     def purge(self):
+        """Clears out what was deleted long ago, and stored files that nothing has pointed to for a day."""
         self.purged = time.time()
         self.files.remove(self.store.purge(KEEP_DELETED))
+        used = self.store.used_files()
+        unused = []
+        with os.scandir(self.folder / "files") as found:
+            for entry in found:
+                if entry.name not in used and entry.stat().st_mtime < self.purged - DAY:
+                    unused.append(entry.name)
+        self.files.remove(unused)
+
+
+def shared_route(path):
+    return path.startswith(SHARED_ROUTES) and path not in NOT_SHARED
 
 
 def read_secret(path):
     """The key that signs file links. Made once and kept beside the data, unless DHARANA_SECRET is set."""
     given = os.environ.get("DHARANA_SECRET", "")
+    if given and len(given.encode("utf-8")) < 32:
+        raise ValueError("DHARANA_SECRET is too short. Give it at least 32 characters, or leave it out and the server makes its own key.")
     if given:
         return given.encode("utf-8")
     if not path.exists():
         path.write_bytes(secrets.token_bytes(32))
-    return path.read_bytes()
+    secret = path.read_bytes()
+    if len(secret) < 32:
+        raise ValueError(
+            f"The key in {path} is damaged: it should hold 32 bytes. Put the file back from a backup."
+            " Deleting it makes a new key, but pictures and files stored so far will then no longer open."
+        )
+    return secret
 
 
 class Server:
@@ -349,10 +533,15 @@ class Server:
         self.lock = threading.Lock()
         self.heavy = asyncio.Semaphore(4)
         self.warned = False
+        self.shown = 0
 
     def sign(self, space_id, stored):
         """The key that makes a file's link: only this server can work it out, and it fits this one file only."""
         return hmac.new(self.secret, f"{space_id}/{stored}".encode("utf-8"), "sha256").hexdigest()[:40]
+
+    def who(self, space_id, address):
+        """A mark for an address that has been in a space, kept instead of the address itself."""
+        return hmac.new(self.secret, f"who/{space_id}/{address}".encode("utf-8"), "sha256").hexdigest()[:32]
 
     def space(self, space_id):
         """The open space with this ID, or None when there is no such space."""
@@ -377,20 +566,50 @@ class Server:
             raise Refused(401, "Sign in to this shared space again.")
         return self.space(space_id)
 
+    def remove(self, space_id):
+        """Deletes a space for good: its place on the list, every sign-in to it, and its folder."""
+        folder = self.folder / "spaces" / f"s-{space_id}"
+        gone = self.folder / "spaces" / f"gone-{secrets.token_hex(8)}"
+        # Under the same lock that opens a space, so nothing can open this one again while it goes.
+        with self.lock:
+            self.accounts.delete(space_id)
+            self.spaces.pop(space_id, None)
+            try:
+                # Under another name first, so a new space with the same ID never sees what is left of this one.
+                os.rename(folder, gone)
+            except OSError:
+                gone = folder
+        shutil.rmtree(gone, ignore_errors=True)
+
     def address(self, headers, client):
-        """Where a request comes from. Behind the host's proxy the real address is in a header it sets."""
-        if self.settings.behind_proxy:
-            real = headers.get("x-real-ip") or headers.get("x-forwarded-for", "").split(",")[-1]
-            if real.strip():
-                return real.strip()[:64]
+        """Where a request comes from. Behind the host's proxy that is in the one header named in the settings.
+        A proxy adds the address it saw to the end of what was there, so the last address in the header counts."""
+        name = self.settings.address_header
+        if name:
+            real = headers.get(name, "").split(",")[-1].strip()
+            if real:
+                return real[:64]
             if not self.warned:
                 self.warned = True
                 print(
-                    "DHARANA_PROXY=1 is set, but a request came without an X-Real-IP or X-Forwarded-For header."
-                    " Everyone now counts as one address for the sign-in limits. Unset DHARANA_PROXY if no proxy is in front.",
+                    f"DHARANA_ADDRESS_HEADER is {name}, but a request came without that header."
+                    " Everyone now counts as one address for the sign-in limits. Set it to the header the proxy really sends.",
                     flush=True,
                 )
         return client.host if client else "unknown"
+
+    def show_address(self, headers, client):
+        """Prints, for the first few visitors, what could be their address. The person who runs the server compares
+        it with their own address to choose DHARANA_ADDRESS_HEADER."""
+        if self.shown >= 5:
+            return
+        self.shown += 1
+        seen = {name: headers.get(name) for name in ("x-real-ip", "x-forwarded-for") if headers.get(name)}
+        print(
+            f"Visitor {self.shown} of 5: the connection came from {client.host if client else 'unknown'},"
+            f" address headers: {seen or 'none'}, counted as {self.address(headers, client)}.",
+            flush=True,
+        )
 
 
 def bearer(headers):
@@ -474,37 +693,108 @@ class Gate:
         except Refused as error:
             await answer(error.status, str(error), {"WWW-Authenticate": "Bearer"})(scope, receive, send)
             return
-        if space is None or not path.startswith(SHARED_ROUTES):
+        if space is None or not shared_route(path):
             await answer(404, "Not found")(scope, receive, send)
             return
-        if path.startswith(("/api/fetch-image", "/api/preview")):
-            # The server fetches these from the web itself, so one space may not ask for too many.
-            wait = self.server.slow.wait(("fetch", space_id), FETCHES)
-            if wait:
-                await answer(429, "Too many links and pictures were fetched. Try again in a few minutes.")(scope, receive, send)
-                return
-            self.server.slow.add(("fetch", space_id))
+        # The server fetches these from the web itself, so one space may not ask for too many.
+        if path.startswith(FETCHED) and self.server.slow.add(("fetch", space_id)) > FETCHES:
+            await answer(429, "Too many links and pictures were fetched. Try again in a few minutes.")(scope, receive, send)
+            return
         asking.set(request.headers.get("x-dharana-client", "")[:64])
         inner = dict(scope, path=path, raw_path=path.encode("utf-8"), root_path="")
-        if path.startswith(FILE_EDITS):
-            async with space.editing:
-                await self.heavy(path, space.app, inner, receive, send)
-        else:
-            await self.heavy(path, space.app, inner, receive, send)
-
-    async def heavy(self, path, app, scope, receive, send):
-        if not path.startswith(HEAVY):
-            await app(scope, receive, send)
+        turns = [space.editing] if path.startswith(FILE_EDITS) else []
+        if path.startswith(HEAVY):
+            turns += [space.heavy, self.server.heavy]
+        if not turns:
+            await space.app(inner, receive, send)
+            return
+        if not await got(space.in_hand):
+            await answer(503, BUSY)(scope, receive, send)
             return
         try:
-            await asyncio.wait_for(self.server.heavy.acquire(), 10)
-        except asyncio.TimeoutError:
-            await answer(503, "The server is busy. Try again in a moment.")(scope, receive, send)
-            return
-        try:
-            await app(scope, receive, send)
+            await self.waited_for(turns, space.app, inner, scope, receive, send)
         finally:
-            self.server.heavy.release()
+            space.in_hand.release()
+
+    async def waited_for(self, turns, app, inner, scope, receive, send):
+        """Handles a request that others may have to wait for. All of it is read before its turn starts, and
+        its answer is sent after its turn is over, so neither a slow sender nor a slow reader holds anybody up."""
+        try:
+            body = await asyncio.wait_for(read_body(receive), SLOW_SECONDS)
+        except asyncio.TimeoutError:
+            await answer(408, "That took too long to arrive. Try again on a better connection.")(scope, receive, send)
+            return
+        kept = await self.in_turn(turns, app, inner, Replay(body, receive))
+        if kept is None:
+            await answer(503, BUSY)(scope, receive, send)
+            return
+        try:
+            await asyncio.wait_for(kept.send_on(send), SLOW_SECONDS)
+        except asyncio.TimeoutError:
+            # Whoever asked is not reading the answer, so the connection is given up.
+            return
+
+    async def in_turn(self, turns, app, scope, receive):
+        """Waits for each turn in order, lets the app answer, and gives the turns back.
+        Gives what the app answered, or None when a turn did not come in time."""
+        held = []
+        kept = Kept()
+        try:
+            for turn in turns:
+                if not await got(turn):
+                    return None
+                held.append(turn)
+            await app(scope, receive, kept)
+        finally:
+            for turn in held:
+                turn.release()
+        return kept
+
+
+class Kept:
+    """Keeps what the app answers, to be sent on once its turn is over."""
+
+    def __init__(self):
+        self.messages = []
+
+    async def __call__(self, message):
+        self.messages.append(message)
+
+    async def send_on(self, send):
+        for message in self.messages:
+            await send(message)
+
+
+async def got(turn):
+    """Waits a while for a lock or a free place. False when it did not come free in time."""
+    try:
+        await asyncio.wait_for(turn.acquire(), WAIT)
+    except asyncio.TimeoutError:
+        return False
+    return True
+
+
+async def read_body(receive):
+    parts = []
+    while True:
+        message = await receive()
+        parts.append(message.get("body", b""))
+        if message["type"] != "http.request" or not message.get("more_body"):
+            return b"".join(parts)
+
+
+class Replay:
+    """Hands a request body that was already read to the app, as if it were arriving now."""
+
+    def __init__(self, body, receive):
+        self.body = body
+        self.receive = receive
+
+    async def __call__(self):
+        if self.body is None:
+            return await self.receive()
+        body, self.body = self.body, None
+        return {"type": "http.request", "body": body, "more_body": False}
 
 
 class Pages(StaticFiles):
@@ -552,8 +842,7 @@ def create_server(data_dir, settings=None):
     def attempt(request):
         """Counts one try at signing in or creating from this address, and stops an address that tries too often."""
         address = server.address(request.headers, request.client)
-        server.slow.check(("try", address), 60, "Too many tries from this address.")
-        server.slow.add(("try", address))
+        server.slow.take(("try", address), 60, "Too many tries from this address.")
         return address
 
     @app.get("/")
@@ -569,32 +858,64 @@ def create_server(data_dir, settings=None):
         return {"ok": True}
 
     @app.get("/api/config")
-    def config():
-        return {"mode": "server", "invite": bool(settings.invite)}
+    def config(request: Request):
+        server.show_address(request.headers, request.client)
+        # create says whether a new space can be made here at all, invite whether that takes a code.
+        return {"mode": "server", "invite": bool(settings.invite), "create": bool(settings.invite or settings.open)}
 
     @app.post("/api/spaces")
     def create_space(body: SpaceIn, request: Request):
         address = attempt(request)
         if settings.invite:
-            server.slow.check(("invite", address), 5, "Too many wrong invite codes.")
+            # Every try is counted before it is looked at. A right code is then taken off the count again.
+            server.slow.take(("invite", address), 5, "Too many wrong invite codes.")
             if not hmac.compare_digest(body.invite.encode("utf-8"), settings.invite.encode("utf-8")):
-                server.slow.add(("invite", address))
                 raise Refused(403, "That invite code is not right. Ask the person who runs this server for it.")
+            server.slow.give_back(("invite", address))
+        elif not settings.open:
+            raise Refused(403, CLOSED)
         server.accounts.create(body.id, body.password)
+        server.accounts.know(body.id, server.who(body.id, address))
         return {"id": body.id, "token": server.accounts.new_token(body.id)}
+
+    def password_try(space_id, address):
+        """Counts one try at a space's password from an address, before the password is looked at."""
+        server.slow.take((space_id, address), 5, "Too many wrong passwords.")
+        # Someone who got in from this address before is not shut out when strangers guess at the password.
+        if server.accounts.knows(space_id, server.who(space_id, address)):
+            return True
+        server.slow.take((space_id, "*"), 50, "Too many wrong passwords for this shared space.")
+        return False
 
     @app.post("/api/join")
     def join(body: SpaceIn, request: Request):
         address = attempt(request)
-        space_id = body.id[:64]
-        server.slow.check((space_id, address), 5, "Too many wrong passwords.")
-        server.slow.check((space_id, "*"), 50, "Too many wrong passwords for this shared space.")
+        space_id = body.id
+        if not SPACE_ID.fullmatch(space_id):
+            # No space can have such an ID, so nothing is counted under it.
+            raise Refused(401, WRONG)
+        known = password_try(space_id, address)
         if not server.accounts.right_password(space_id, body.password):
-            server.slow.add((space_id, address))
-            server.slow.add((space_id, "*"))
             raise Refused(401, WRONG)
         server.slow.clear((space_id, address))
+        if not known:
+            server.slow.give_back((space_id, "*"))
+        server.accounts.know(space_id, server.who(space_id, address))
         return {"id": space_id, "token": server.accounts.new_token(space_id)}
+
+    @app.post("/api/spaces/{space_id}/delete")
+    def delete_space(space_id: str, body: SpaceIn, request: Request):
+        """Deletes a whole space. It takes a token for the space and its password once more."""
+        address = attempt(request)
+        if not SPACE_ID.fullmatch(space_id) or server.accounts.space_of(bearer(request.headers)) != space_id:
+            raise Refused(401, "Sign in to this shared space again.")
+        server.slow.take((space_id, address), 5, "Too many wrong passwords.")
+        if not server.accounts.right_password(space_id, body.password):
+            raise Refused(403, "That password is not right.")
+        server.slow.clear((space_id, address))
+        server.remove(space_id)
+        from_thread.run_sync(server.hub.close_room, space_id)
+        return {"ok": True}
 
     @app.post("/api/leave")
     async def leave(request: Request):

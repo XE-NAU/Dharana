@@ -11,6 +11,12 @@ MAX_PEOPLE = 40
 # One address may hold this many connections, and this many that have not yet shown a token.
 MAX_FROM_ONE = 60
 MAX_UNKNOWN = 8
+# One sign-in may hold this many connections in its space: a few windows, not the whole room.
+MAX_PER_TOKEN = 8
+# A page says something every half minute. A connection that stays quiet this long is closed,
+# and every so often a connection has to show that its sign-in still counts.
+QUIET_SECONDS = 120
+CHECK_EVERY = 600
 MAX_WAITING = 200
 HELLO_SECONDS = 10
 MAX_MESSAGE = 32 * 1024
@@ -20,6 +26,7 @@ TOO_FAST = 400
 
 BAD_TOKEN = 4401
 NO_HELLO = 4408
+GONE = 4410
 TOO_BIG = 4413
 TOO_MANY = 4429
 
@@ -71,6 +78,7 @@ class Member:
         self.token = token
         self.waiting = asyncio.Queue(MAX_WAITING)
         self.closing = None
+        self.checked = time.monotonic()
 
     async def send_all(self):
         try:
@@ -122,6 +130,11 @@ class Hub:
             if member.token == token:
                 member.close(BAD_TOKEN)
 
+    def close_room(self, space_id):
+        """Closes every connection to a space that has just been deleted."""
+        for member in list(self.rooms.get(space_id, ())):
+            member.close(GONE)
+
     async def hello(self, socket, space_id, space_of):
         """Reads the first message, which must carry a good token for this space."""
         try:
@@ -162,21 +175,22 @@ class Hub:
             if member is None:
                 return
             room = self.rooms.setdefault(space_id, set())
-            if len(room) >= MAX_PEOPLE:
+            same = sum(1 for other in room if other.token == member.token)
+            if len(room) >= MAX_PEOPLE or same >= MAX_PER_TOKEN:
                 await socket.close(TOO_MANY)
                 return
-            await self.stay(member, room, space_id)
+            await self.stay(member, room, space_id, space_of)
         finally:
             self.open -= 1
             count(self.by_address, address, -1)
 
-    async def stay(self, member, room, space_id):
+    async def stay(self, member, room, space_id, space_of):
         room.add(member)
         sending = asyncio.create_task(member.send_all())
         member.waiting.put_nowait(json.dumps({"type": "welcome", "people": len(room)}))
         self.publish(space_id, {"type": "people", "count": len(room)}, skip=member.client)
         try:
-            await self.listen(member, space_id)
+            await self.listen(member, space_id, space_of)
         finally:
             room.discard(member)
             if not room:
@@ -184,11 +198,25 @@ class Hub:
             sending.cancel()
             self.publish(space_id, {"type": "people", "count": len(room)})
 
-    async def listen(self, member, space_id):
+    async def still_in(self, member, space_id, space_of):
+        """Looks again, every so often, whether the token still signs in to this space."""
+        if time.monotonic() - member.checked < CHECK_EVERY:
+            return True
+        member.checked = time.monotonic()
+        return await run_in_threadpool(space_of, member.token) == space_id
+
+    async def listen(self, member, space_id, space_of):
         second, count = 0, 0
         while True:
-            got = await member.socket.receive()
+            try:
+                got = await asyncio.wait_for(member.socket.receive(), QUIET_SECONDS)
+            except asyncio.TimeoutError:
+                await member.socket.close(NO_HELLO)
+                return
             if got["type"] != "websocket.receive":
+                return
+            if not await self.still_in(member, space_id, space_of):
+                await member.socket.close(BAD_TOKEN)
                 return
             text = got.get("text")
             if not text or len(text) > MAX_MESSAGE:
