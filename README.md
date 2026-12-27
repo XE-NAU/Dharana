@@ -177,8 +177,19 @@ The same server also shows Dharana in a web browser: open its address, sign in w
 
 Not there yet: changing a space's password and seeing who is in it. Two people cannot type in the same text file letter by letter.
 
-### Running the server
+### Share on the same Wi-Fi
 
+The Windows app can keep shared spaces on your own PC, for the devices on the same Wi-Fi. No internet is needed.
+
+In the sidebar under **Shared**, switch on **Share on this Wi-Fi**. The first time, Windows may ask whether to allow Dharana on private networks: choose Allow. An address such as `http://192.168.1.20:8780` appears, with a Copy button.
+
+Then press **Create a shared space**, leave **This Wi-Fi** chosen, and give it an ID and a password. Only this PC can create spaces here. To put a local node into it, open that node's menu and choose **Copy to shared space**.
+
+On another PC, press **Join a shared space** and give the address as the server address, with the ID and password. On a phone, join the same way in the Dharana app. A space kept this way has the word Wi-Fi beside its name.
+
+The PC must stay on with Dharana open, and the choice is remembered the next time it starts. These spaces are kept in the `wifi` folder inside your Dharana data folder. Use this on a network you trust: on the Wi-Fi the connection is not encrypted. If the router gives the PC a new address, the other devices join again with the new one.
+
+### Running the server
 `python server_main.py` starts it. Settings are environment variables:
 
 | Variable | Meaning | Default |
@@ -262,6 +273,7 @@ To install it, copy the APK to the phone, open it, and allow installing from tha
   - `ink.py` reads handwriting through the Windows ink recogniser.
   - `preview.py` reads a web page's title, cover picture and whether it is a video.
   - `app.py` has the routes.
+  - `wifi.py` runs that same server inside the desktop app for sharing on the same Wi-Fi.
   - `server.py`, `accounts.py` and `hub.py` are the hosted server for shared spaces: each space is the same app over its own folder, behind a sign-in, with a WebSocket that passes changes on. `server_main.py` starts it.
 - `extension/` is the browser extension that picks colours.
 - `android/` is the Android app: one Kotlin screen with a WebView. `static/js/touch.js` turns finger gestures into what the board expects, and `static/mobile.css` with `static/js/mobile.js` is the narrow layout.

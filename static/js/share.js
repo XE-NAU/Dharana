@@ -1,5 +1,6 @@
 import {
-  addSpace, api, askServer, clientId, config, events, remember, removeSpace, rootKey, spaces, splitRoot, splitRoute,
+  addSpace, api, askServer, clientId, config, events, isLocalNetwork, remember, removeSpace, rootKey, serverAddress, spaces,
+  splitRoot, splitRoute,
 } from './api.js';
 import { endDraft, isPage, listeners, putItem, putStep, showDraft, state, takeItem, takeStep } from './canvas.js';
 import { pageKind } from './cards.js';
@@ -44,6 +45,8 @@ let onServer = false;
 let wantsInvite = true;
 let canCreate = true;
 let signIn = null;
+// Sharing on the same Wi-Fi, as the desktop app says it is: { available, on, address, own, invite }.
+let wifi = { available: false };
 
 function openRoot() {
   return splitRoute(location.hash)[0] || null;
@@ -85,6 +88,55 @@ function moreButton(title, entries) {
   return more;
 }
 
+// True for a space kept on a PC on the same network instead of on the internet.
+function onWifi(space) {
+  return isLocalNetwork(space.server || location.origin);
+}
+
+async function switchWifi(on) {
+  try {
+    wifi = await api.setWifi(on);
+  } catch (error) {
+    toast(error.message);
+  }
+  render();
+  // The spaces kept on this PC are back at once, without waiting for their next try.
+  for (const entry of live.values()) if (wifi.on && !entry.socket && entry.space.server === wifi.own) connect(entry);
+}
+
+async function copyAddress() {
+  try {
+    await navigator.clipboard.writeText(wifi.address);
+    toast('Copied the address. On the other device, join a shared space and give this as the server address.');
+  } catch {
+    toast(`The address is ${wifi.address}`);
+  }
+}
+
+// The switch for sharing on the same Wi-Fi and, while it is on, the address the other devices type.
+function wifiBox() {
+  const part = el('div', 'wifi');
+  const line = el('label', 'wifi-switch');
+  const toggle = el('input');
+  toggle.type = 'checkbox';
+  toggle.checked = Boolean(wifi.on);
+  toggle.addEventListener('change', () => switchWifi(toggle.checked));
+  line.append(el('span', '', 'Share on this Wi-Fi'), toggle);
+  part.append(line);
+  if (!wifi.on) return part;
+  const where = el('div', 'wifi-address');
+  where.append(el('span', '', wifi.address || 'This PC is not on a network.'));
+  if (wifi.address) {
+    const copy = el('button', '', 'Copy');
+    copy.type = 'button';
+    copy.addEventListener('click', copyAddress);
+    where.append(copy);
+  }
+  const note = 'Windows may ask whether to allow Dharana on private networks: choose Allow. Keep this PC on, with Dharana open.';
+  part.append(where, el('p', 'wifi-note', note));
+  return part;
+}
+
 function render() {
   const current = openRoot();
   box.replaceChildren();
@@ -93,7 +145,9 @@ function render() {
     const name = el('span', 'space-name', entry.space.id);
     name.title = entry.space.server ? `${entry.space.id} on ${entry.space.server}` : entry.space.id;
     const mark = el('span', `space-mark ${entry.mark}`, entry.mark === 'live' ? `Live \u00b7 ${people(entry.people)}` : MARKS[entry.mark]);
-    head.append(name, moreButton('New node, copy the ID or leave', () => spaceMenu(entry)));
+    head.append(name);
+    if (onWifi(entry.space)) head.append(el('span', 'space-kind', 'Wi-Fi'));
+    head.append(moreButton('New node, copy the ID or leave', () => spaceMenu(entry)));
     const list = el('ul', 'space-roots');
     for (const root of entry.roots) {
       const line = el('li', root.id === current ? 'active' : '');
@@ -113,6 +167,7 @@ function render() {
   const create = el('button', '', 'Create a shared space');
   create.type = 'button';
   create.addEventListener('click', () => openForm(true));
+  if (wifi.available) box.append(wifiBox());
   box.append(join);
   if (canCreate) box.append(create);
   showStatus();
@@ -514,9 +569,8 @@ async function leave(entry) {
 }
 
 function cleanServer(typed) {
-  let address = typed.trim();
-  if (!address) throw new Error('Write the address of the server.');
-  if (!/^https?:\/\//i.test(address)) address = `https://${address}`;
+  const address = serverAddress(typed);
+  if (!typed.trim()) throw new Error('Write the address of the server.');
   try {
     return new URL(address).origin;
   } catch {
@@ -541,6 +595,7 @@ function field(form, label, name, type = 'text') {
 function spaceForm(create, done, cancel) {
   const form = el('form', 'share-form');
   form.noValidate = true;
+  const where = wifi.on ? form.appendChild(el('div', 'share-where')) : null;
   const server = onServer ? null : field(form, 'Server address', 'server', 'url');
   const id = field(form, 'ID', 'space');
   const password = field(form, 'Password', 'password', 'password');
@@ -548,6 +603,21 @@ function spaceForm(create, done, cancel) {
   const invite = create && wantsInvite ? field(form, onServer ? 'Invite code' : 'Invite code, if the server asks for one', 'invite') : null;
   if (server) server.value = localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER;
   if (server) server.placeholder = 'https://';
+  // With sharing on this Wi-Fi switched on, the space can be kept on this PC or on the internet.
+  const choose = (here) => {
+    server.value = here ? wifi.own : localStorage.getItem(SERVER_KEY) || DEFAULT_SERVER;
+    for (const button of where.children) button.classList.toggle('on', (button.dataset.where === 'wifi') === here);
+    // This PC's own app holds the code for creating a space here and sends it itself.
+    if (invite) invite.parentNode.hidden = here;
+  };
+  for (const [name, label] of where ? [['wifi', 'This Wi-Fi'], ['internet', 'Internet']] : []) {
+    const button = el('button', '', label);
+    button.type = 'button';
+    button.dataset.where = name;
+    button.addEventListener('click', () => choose(name === 'wifi'));
+    where.append(button);
+  }
+  if (where) choose(true);
   if (create) id.placeholder = '3 to 32 small letters, digits or hyphens';
   if (create) password.placeholder = 'At least 8 characters';
   const problem = el('p', 'share-error');
@@ -567,12 +637,14 @@ function spaceForm(create, done, cancel) {
   async function send() {
     const address = server ? cleanServer(server.value) : '';
     const body = { id: id.value.trim().toLowerCase(), password: password.value, invite: invite ? invite.value.trim() : '' };
+    const here = Boolean(wifi.on) && address === wifi.own;
+    if (here) body.invite = wifi.invite;
     if (!body.id) throw new Error('Write the ID of the shared space.');
     if (!body.password) throw new Error('Write the password.');
     if (again && again.value !== body.password) throw new Error('The two passwords are not the same.');
     if (server && (await askServer(address, '/api/config')).mode !== 'server') throw new Error('That address is not a Dharana server.');
     const found = await askServer(address, create ? '/api/spaces' : '/api/join', body);
-    if (server) localStorage.setItem(SERVER_KEY, address);
+    if (server && !here) localStorage.setItem(SERVER_KEY, address);
     return { server: address, id: found.id, token: found.token };
   }
 
@@ -731,6 +803,10 @@ setInterval(() => {
 
 for (const space of spaces) watch(space);
 render();
+api.wifi().then((found) => {
+  wifi = found;
+  render();
+}).catch(() => {});
 
 config.then((found) => {
   onServer = found.mode === 'server';
