@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, use } from './api.js';
 import { fillCard } from './cards.js';
 import { el, toast } from './ui.js';
 
@@ -21,19 +21,26 @@ export const state = {
   tool: 'select',
   items: new Map(),
   steps: {},
+  // The nodes from the top board down to the open one, as the address line shows them.
+  trail: [],
   elements: new Map(),
   selected: null,
   view: { ...START_VIEW },
 };
 
 export const handlers = {};
-export const listeners = { changed: () => {}, selection: () => {} };
+// drawing(path, points) is called by the pen for every stretch of a line while it is being drawn.
+export const listeners = { changed: () => {}, selection: () => {}, drawing: () => {} };
 
 // True when the open node is a page with its own editor instead of a board.
 export function isPage(board = state.board) {
   return PAGES.includes(board);
 }
 
+// Lines other people are drawing at this moment, by the id they gave them: { path, points, timer }.
+const drafts = new Map();
+const DRAFT_POINTS = 40000;
+const DRAFT_LIFE = 30000;
 const undoStack = [];
 const redoStack = [];
 const views = JSON.parse(localStorage.getItem(VIEWS_KEY) || '{}');
@@ -257,6 +264,8 @@ function render() {
   for (const box of world.querySelectorAll('.item')) box.remove();
   state.elements.clear();
   strokeLayer.replaceChildren();
+  for (const draft of drafts.values()) clearTimeout(draft.timer);
+  drafts.clear();
   for (const item of state.items.values()) {
     if (item.kind === 'stroke') strokeLayer.append(strokeElement(item));
     else if (CARD_KINDS.includes(item.kind)) mount(item);
@@ -296,6 +305,8 @@ export async function showCanvas(rootId, parentId) {
   state.rootId = rootId;
   state.parentId = parentId;
   state.board = data.board;
+  state.trail = data.path;
+  use(rootId);
   state.items = new Map(data.items.map((item) => [item.id, item]));
   state.steps = data.children;
   state.view = { ...START_VIEW, ...views[viewKey()] };
@@ -309,6 +320,8 @@ export function clearCanvas() {
   state.rootId = null;
   state.parentId = null;
   state.board = 'plan';
+  state.trail = [];
+  use(null);
   state.items = new Map();
   state.steps = {};
   state.selected = null;
@@ -418,8 +431,9 @@ export function change(id, changes) {
   return save(id, before, changes);
 }
 
-export async function remove(id) {
-  if (!state.items.delete(id)) return;
+// Takes an item off the screen. Returns false when it was not there.
+function forget(id) {
+  if (!state.items.delete(id)) return false;
   if (state.selected === id) select(null);
   const box = state.elements.get(id);
   if (box) {
@@ -430,6 +444,11 @@ export async function remove(id) {
   strokeLayer.querySelector(`[data-id="${id}"]`)?.remove();
   drawEdges();
   listeners.changed();
+  return true;
+}
+
+export async function remove(id) {
+  if (!forget(id)) return;
   try {
     await api.updateItem(id, { deleted: true });
     record(
@@ -440,4 +459,94 @@ export async function remove(id) {
     toast(error.message);
     await reload();
   }
+}
+
+// The rest of this file shows what other people do in a shared space. It never selects anything,
+// never adds to the undo list and never asks the server: share.js calls it with what the server sent.
+
+// Draws a card again after someone else changed it, keeping a bullet that is being typed into it.
+function redraw(id) {
+  const box = state.elements.get(id);
+  if (!box || box.classList.contains('editing')) return;
+  const input = box.querySelector('.add');
+  const typing = Boolean(input) && document.activeElement === input;
+  const typed = input ? input.value : '';
+  refresh(id);
+  const fresh = box.querySelector('.add');
+  if (!fresh) return;
+  fresh.value = typed;
+  if (typing) fresh.focus();
+}
+
+// Adds an item someone else made to the open board, or shows how they changed it.
+export function putItem(item) {
+  const old = state.items.get(item.id);
+  if (!old) {
+    state.items.set(item.id, item);
+    if (item.kind === 'stroke') strokeLayer.append(strokeElement(item));
+    else if (CARD_KINDS.includes(item.kind)) mount(item);
+    drawEdges();
+    listeners.changed();
+    return;
+  }
+  const same = JSON.stringify(old.data) === JSON.stringify(item.data);
+  Object.assign(old, item);
+  const box = state.elements.get(item.id);
+  if (item.kind === 'stroke') {
+    strokeLayer.querySelector(`[data-id="${item.id}"]`)?.replaceWith(strokeElement(item));
+  } else if (box && (same || box.classList.contains('editing'))) {
+    // Only its place or size changed, or it is being typed in: the card itself is left alone.
+    box.style.left = `${item.x}px`;
+    box.style.top = `${item.y}px`;
+    if (item.kind === 'image') box.style.width = `${item.w}px`;
+  } else {
+    redraw(item.id);
+  }
+  drawEdges();
+}
+
+// Removes an item someone else deleted.
+export function takeItem(id) {
+  forget(id);
+}
+
+// Adds or changes one bullet of a card on the open board.
+export function putStep(parentId, step) {
+  const steps = state.steps[parentId] || [];
+  const old = steps.find((entry) => entry.id === step.id);
+  if (old) Object.assign(old, step);
+  else state.steps[parentId] = [...steps, step];
+  redraw(parentId);
+}
+
+export function takeStep(parentId, stepId) {
+  const steps = state.steps[parentId] || [];
+  if (!steps.some((step) => step.id === stepId)) return;
+  state.steps[parentId] = steps.filter((step) => step.id !== stepId);
+  redraw(parentId);
+}
+
+// Shows more of a line someone else is drawing. look is { color, width }.
+export function showDraft(id, look, points) {
+  let draft = drafts.get(id);
+  if (!draft) {
+    const path = svg('path', { class: 'vis stroke remote', stroke: look.color, 'stroke-width': look.width });
+    draft = { path, points: [], timer: null };
+    drafts.set(id, draft);
+    strokeLayer.append(path);
+  }
+  if (draft.points.length + points.length > DRAFT_POINTS) return;
+  draft.points.push(...points);
+  draft.path.setAttribute('d', strokePath(draft.points));
+  // A line whose end never arrives, because its drawer lost the connection, goes away by itself.
+  clearTimeout(draft.timer);
+  draft.timer = setTimeout(() => endDraft(id), DRAFT_LIFE);
+}
+
+export function endDraft(id) {
+  const draft = drafts.get(id);
+  if (!draft) return;
+  clearTimeout(draft.timer);
+  draft.path.remove();
+  drafts.delete(id);
 }

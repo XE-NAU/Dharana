@@ -64,6 +64,8 @@ def main():
     else:
         import webview
 
+        # A file in a shared space is downloaded instead of opened, which the window only allows when asked.
+        webview.settings["ALLOW_DOWNLOADS"] = True
         webview.create_window("Dharana", address, width=1320, height=860, min_size=(900, 600))
         webview.start(private_mode=False, storage_path=str(Path(args.data) / "window"))
     server.should_exit = True

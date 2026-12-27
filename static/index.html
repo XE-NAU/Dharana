@@ -4,12 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dharana</title>
-  <script>
-    // The saved theme is set before anything is drawn, so the window never flashes the wrong one.
-    document.documentElement.dataset.theme = localStorage.getItem('dharana.theme') || 'friendly';
-  </script>
+  <link rel="icon" href="/static/favicon.ico">
+  <script src="/static/js/theme-first.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/paint.css">
+  <link rel="stylesheet" href="/static/share.css">
 </head>
 <body>
   <header id="menubar">
@@ -30,7 +29,7 @@
       <div class="side-group">Local</div>
       <ul id="roots"></ul>
       <div class="side-group">Shared</div>
-      <p class="side-note">Shared nodes will be listed here. Sharing is not built yet.</p>
+      <div id="shared"></div>
       <span class="grow"></span>
       <a id="side-colours" class="side-row" href="#/~colours" draggable="false"><i data-icon="palette"></i><span>Colours</span></a>
       <a id="side-settings" class="side-row" href="#/~settings" draggable="false"><i data-icon="gear"></i><span>Settings</span></a>
@@ -86,7 +85,7 @@
           <button id="writer-numbers" type="button" title="Numbered list. Tab starts a list inside a list."><i data-icon="numbers"></i>Numbered</button>
           <span class="grow"></span>
           <span id="writer-state" class="state"></span>
-          <button id="writer-notepad" type="button"><i data-icon="external"></i>Open in Notepad</button>
+          <button id="writer-notepad" type="button">Open in Notepad</button>
         </div>
         <textarea id="writer-text" class="paper" spellcheck="false" placeholder="Write here"></textarea>
       </section>
@@ -96,7 +95,7 @@
           <span id="sheet-cell">A1</span>
           <input id="sheet-formula" autocomplete="off" spellcheck="false" placeholder="Type a value, or a formula such as =SUM(A1:A5)">
           <span id="sheet-state" class="state"></span>
-          <button id="sheet-outside" type="button"><i data-icon="external"></i>Open in another program</button>
+          <button id="sheet-outside" type="button">Open in another program</button>
         </div>
         <div id="sheet-scroll" class="paper" tabindex="0"><table id="sheet-grid"></table></div>
         <div id="sheet-tabs"></div>

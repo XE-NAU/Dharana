@@ -187,6 +187,7 @@ window.addEventListener('pointermove', (event) => {
     if (gap < 2) return;
     drag.points.push(round(point.x), round(point.y));
     drag.path.setAttribute('d', strokePath(drag.points));
+    listeners.drawing(drag.path, drag.points);
   }
 });
 

@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import io
 import ipaddress
 import json
@@ -90,9 +91,37 @@ def check_public(url):
     except (socket.gaierror, UnicodeError):
         raise Invalid("That web address could not be found")
     for entry in found:
-        address = ipaddress.ip_address(entry[4][0].split("%")[0])
-        if not address.is_global:
-            raise Invalid("That address is not on the public internet")
+        check_address(entry[4][0])
+
+
+def check_address(text):
+    address = ipaddress.ip_address(text.split("%")[0])
+    address = getattr(address, "ipv4_mapped", None) or address
+    if not address.is_global:
+        raise Invalid("That address is not on the public internet")
+
+
+# A name can point somewhere else the second time it is looked up, so the computer really reached is checked too.
+class PublicHTTP(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        check_address(self.sock.getpeername()[0])
+
+
+class PublicHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        check_address(self.sock.getpeername()[0])
+
+
+class PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(PublicHTTP, req)
+
+
+class PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(PublicHTTPS, req, context=self._context)
 
 
 class PublicRedirects(urllib.request.HTTPRedirectHandler):
@@ -103,7 +132,11 @@ class PublicRedirects(urllib.request.HTTPRedirectHandler):
 
 def open_public(url):
     check_public(url)
-    opener = urllib.request.build_opener(PublicRedirects)
+    handlers = [PublicRedirects]
+    # Through a proxy the computer reached is the proxy itself, so that check is left out.
+    if not urllib.request.getproxies():
+        handlers += [PublicHTTPHandler, PublicHTTPSHandler]
+    opener = urllib.request.build_opener(*handlers)
     agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
     request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept-Language": "en"})
     return opener.open(request, timeout=15)
