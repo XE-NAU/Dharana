@@ -4,12 +4,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Form, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .files import MAX_IMAGE, Files, export_file, launch, picture_pdf, safe_name
+from .files import MAX_IMAGE, MAX_LAYERS, Files, export_file, launch, picture_pdf, safe_name
 from .ink import read_handwriting
 from .preview import preview
 from .sheets import read_sheet, write_cells
@@ -110,6 +110,18 @@ class PaletteIn(BaseModel):
 
 class DiscardIn(BaseModel):
     file: str
+
+
+class LayerIn(BaseModel):
+    name: str
+    visible: bool = True
+    opacity: float = 1
+    paper: bool = False
+
+
+class LayersIn(BaseModel):
+    active: int = 0
+    layers: list[LayerIn]
 
 
 def create_app(data_dir, launch=launch, downloads=None):
@@ -253,6 +265,30 @@ def create_app(data_dir, launch=launch, downloads=None):
             raise Invalid("That picture could not be saved")
         path = files.editable(store.file_of(item_id), ".png")
         path.write_bytes(picture)
+        store.update_item(item_id, {"data": {"size": len(picture)}})
+        return {"ok": True}
+
+    @app.get("/api/paint/{item_id}/layers")
+    def get_layers(item_id: str):
+        return files.layers(store.file_of(item_id)) or {"active": 0, "layers": []}
+
+    @app.get("/api/paint/{item_id}/layers/{number}")
+    def get_layer(item_id: str, number: int):
+        picture = files.layer_picture(store.file_of(item_id), number)
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        return Response(picture, media_type="image/png", headers=headers)
+
+    @app.put("/api/paint/{item_id}/layers")
+    def put_layers(item_id: str, file: UploadFile, layers: list[UploadFile], info: str = Form()):
+        try:
+            facts = LayersIn.model_validate_json(info).model_dump()
+        except ValidationError:
+            raise Invalid("The layers could not be read")
+        picture = file.file.read(MAX_IMAGE + 1)
+        pictures = [layer.file.read(MAX_IMAGE + 1) for layer in layers[:MAX_LAYERS + 1]]
+        if max(len(data) for data in [picture, *pictures]) > MAX_IMAGE:
+            raise Invalid("That picture is too large to save")
+        files.save_drawing(store.file_of(item_id), picture, facts, pictures)
         store.update_item(item_id, {"data": {"size": len(picture)}})
         return {"ok": True}
 
