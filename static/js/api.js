@@ -50,6 +50,14 @@ export const api = {
     form.append('file', picture, 'drawing.png');
     return call('PUT', `/api/paint/${itemId}`, form);
   },
+  paintLayers: (itemId) => call('GET', `/api/paint/${itemId}/layers`),
+  savePaintLayers: (itemId, picture, info, layers) => {
+    const form = new FormData();
+    form.append('file', picture, 'drawing.png');
+    form.append('info', JSON.stringify(info));
+    layers.forEach((layer, index) => form.append('layers', layer, `${index}.png`));
+    return call('PUT', `/api/paint/${itemId}/layers`, form);
+  },
   exportFile: (file, name) => {
     const form = new FormData();
     form.append('file', file, 'export');
