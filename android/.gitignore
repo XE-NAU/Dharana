@@ -1,0 +1,15 @@
+# What Gradle builds, and the file that says where the Android SDK is on this computer.
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+# Never commit a built app or a signing key.
+*.apk
+*.aab
+*.jks
+*.keystore
+# Android Studio's own files, if it is ever used.
+.idea/
+*.iml
+captures/
