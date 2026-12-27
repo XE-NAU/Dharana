@@ -9,7 +9,7 @@ import * as text from './text.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
 // The server address offered when joining or creating a shared space. Set it once the server is hosted.
-export const DEFAULT_SERVER = '';
+export const DEFAULT_SERVER = 'https://dharana-server-production.up.railway.app';
 
 const SERVER_KEY = 'dharana.server';
 const FIRST_PAUSE = 1000;
