@@ -69,6 +69,7 @@ export function removeSpace(space) {
   const at = spaces.indexOf(space);
   if (at >= 0) spaces.splice(at, 1);
   localStorage.setItem(SPACES_KEY, JSON.stringify(spaces));
+  for (const [id, place] of homes) if (place === space) homes.delete(id);
 }
 
 // The key a top-level node of a shared space goes by everywhere in the app (see routes.js).
@@ -82,13 +83,19 @@ export function splitRoot(key) {
   return { space: spaceId ? findSpace(spaceId) : null, spaceId, id };
 }
 
+// Notes where an ID belongs: a shared space, or null for this PC. An ID that is already known keeps its place,
+// so nothing a shared space sends can make the app send a local node's changes, or another space's, to it.
+// True when the ID belongs where it was said to.
+function claim(id, space) {
+  if (id && !homes.has(id)) homes.set(id, space);
+  return homes.get(id) === space;
+}
+
 // Notes that an item, and the file it holds, belong to a shared space.
 export function remember(space, item) {
-  homes.set(item.id, space);
+  if (!claim(item.id, space)) return;
   const file = item.data?.file;
-  if (!file) return;
-  homes.set(file, space);
-  held.set(item.id, item.data);
+  if (file && claim(file, space) && space) held.set(item.id, item.data);
 }
 
 // Where anything without a home goes: the desktop app, or on the server the space that is open.
@@ -194,7 +201,7 @@ async function download(space, itemId) {
     data = (await call('GET', `/api/notebooks/${id}/canvas?parent=${itemId}`, undefined, space)).node;
   }
   if (!data?.file) throw new Error('There is no file here to download.');
-  homes.set(data.file, space);
+  claim(data.file, space);
   let response;
   try {
     response = await fetch(`${fileUrl(data)}?download=1`);
@@ -202,20 +209,34 @@ async function download(space, itemId) {
     throw new Error('Cannot reach the shared space. Check the connection and try again.');
   }
   if (!response.ok) throw new Error('That file could not be downloaded.');
-  saveAs(await response.blob(), data.name || 'file');
+  saveAs(await response.blob(), storedName(response));
   return { ok: true };
 }
 
+// The name the server keeps a file under, which shows what kind of file it really is.
+// The name on its card is not used: anyone in the space can change that, for example to hide an ".exe".
+function storedName(response) {
+  const header = response.headers.get('Content-Disposition') || '';
+  const coded = header.match(/filename\*=utf-8''([^;]+)/i);
+  const plain = header.match(/filename="([^"]+)"/);
+  try {
+    if (coded) return decodeURIComponent(coded[1]);
+  } catch {
+    return 'file';
+  }
+  return plain ? plain[1] : 'file';
+}
+
 function rememberBoard(space, data, parentId) {
-  if (parentId) homes.set(parentId, space);
+  claim(parentId, space);
   for (const item of data.items) remember(space, item);
-  for (const steps of Object.values(data.children)) for (const step of steps) homes.set(step.id, space);
-  if (data.node.file) homes.set(data.node.file, space);
+  for (const steps of Object.values(data.children)) for (const step of steps) claim(step.id, space);
+  claim(data.node.file, space);
 }
 
 async function stored(space, saving) {
   const saved = await saving;
-  if (space) homes.set(saved.file, space);
+  claim(saved.file, space);
   return saved;
 }
 
@@ -245,13 +266,13 @@ export const api = {
   canvas: async (key, parentId) => {
     const { space, id } = ofRoot(key);
     const data = await call('GET', `/api/notebooks/${id}/canvas${parentId ? `?parent=${parentId}` : ''}`, undefined, space);
-    if (space) rememberBoard(space, data, parentId);
+    rememberBoard(space, data, parentId);
     data.notebook.id = key;
     return data;
   },
   createItem: async (item) => {
     const { space, id } = ofRoot(item.notebook_id);
-    if (space) remember(space, item);
+    remember(space, item);
     return call('POST', '/api/items', { ...item, notebook_id: id }, space);
   },
   updateItem: (id, changes) => {

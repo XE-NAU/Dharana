@@ -3,15 +3,18 @@ import http.client
 import io
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 import re
 import shutil
 import socket
+import ssl
 import struct
 import subprocess
 import sys
-import urllib.error
+import threading
+import time
 import urllib.request
 import uuid
 import webbrowser
@@ -28,6 +31,9 @@ MAX_UPLOAD = 500 * 1024 * 1024
 MAX_IMAGE = 30 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 CHUNK = 1024 * 1024
+FETCH_SECONDS = 30
+# When the fetch from the web now running in this thread has to be over.
+fetching = threading.local()
 STORED_NAME = re.compile(r"[0-9a-f]{32}")
 PNG_START = b"\x89PNG\r\n\x1a\n"
 MAX_LAYERS = 20
@@ -101,17 +107,68 @@ def check_address(text):
         raise Invalid("That address is not on the public internet")
 
 
-# A name can point somewhere else the second time it is looked up, so the computer really reached is checked too.
+def too_slow():
+    if time.monotonic() > getattr(fetching, "deadline", math.inf):
+        raise TimeoutError("That web address answers too slowly")
+
+
+def connect_public(host, port, timeout):
+    """Connects to a web address, at a place its name leads to, after checking that every such place is public.
+    The name is looked up only once here, so it cannot lead somewhere else between the check and the connection."""
+    too_slow()
+    try:
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError):
+        raise Invalid("That web address could not be found")
+    for entry in found:
+        check_address(entry[4][0])
+    problem = OSError("That web address could not be reached")
+    for entry in found:
+        try:
+            return socket.create_connection(entry[4][:2], timeout)
+        except OSError as error:
+            problem = error
+    raise problem
+
+
+class Hurried(io.RawIOBase):
+    """What comes in from a web address, given up once the whole fetch has taken too long.
+    Without it an address that sends one byte every few seconds could keep a fetch going for hours."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        too_slow()
+        return self.raw.readinto(buffer)
+
+    def close(self):
+        self.raw.close()
+        super().close()
+
+
+class PublicResponse(http.client.HTTPResponse):
+    def __init__(self, sock, *args, **kwargs):
+        super().__init__(sock, *args, **kwargs)
+        self.fp = io.BufferedReader(Hurried(self.fp.detach()))
+
+
 class PublicHTTP(http.client.HTTPConnection):
+    response_class = PublicResponse
+
     def connect(self):
-        super().connect()
-        check_address(self.sock.getpeername()[0])
+        self.sock = connect_public(self.host, self.port, self.timeout)
 
 
 class PublicHTTPS(http.client.HTTPSConnection):
+    response_class = PublicResponse
+
     def connect(self):
-        super().connect()
-        check_address(self.sock.getpeername()[0])
+        sock = connect_public(self.host, self.port, self.timeout)
+        self.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
 
 
 class PublicHTTPHandler(urllib.request.HTTPHandler):
@@ -121,10 +178,12 @@ class PublicHTTPHandler(urllib.request.HTTPHandler):
 
 class PublicHTTPSHandler(urllib.request.HTTPSHandler):
     def https_open(self, req):
-        return self.do_open(PublicHTTPS, req, context=self._context)
+        return self.do_open(PublicHTTPS, req)
 
 
 class PublicRedirects(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_public(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -139,6 +198,7 @@ def open_public(url):
     opener = urllib.request.build_opener(*handlers)
     agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
     request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept-Language": "en"})
+    fetching.deadline = time.monotonic() + FETCH_SECONDS
     return opener.open(request, timeout=15)
 
 
@@ -327,12 +387,17 @@ class Files:
         home = self.folder / stored
         home.mkdir()
         size = 0
-        with open(home / name, "wb") as out:
-            while chunk := stream.read(CHUNK):
-                size += len(chunk)
-                if size > limit:
-                    break
-                out.write(chunk)
+        try:
+            with open(home / name, "wb") as out:
+                while chunk := stream.read(CHUNK):
+                    size += len(chunk)
+                    if size > limit:
+                        break
+                    out.write(chunk)
+        except Exception:
+            # What was being read broke off part of the way, so the half-written file is not kept.
+            shutil.rmtree(home, ignore_errors=True)
+            raise
         if size > limit:
             shutil.rmtree(home, ignore_errors=True)
             raise Invalid(f"That file is larger than {limit // (1024 * 1024)} MB")
@@ -427,7 +492,7 @@ class Files:
                     raise Invalid("That address is not an image")
                 name = Path(unquote(urlsplit(url).path)).stem or "image"
                 return self.save(response, name[:80] + extension, MAX_IMAGE)
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (OSError, http.client.HTTPException):
             raise Invalid("The image could not be downloaded")
 
     def remove(self, names):
