@@ -196,7 +196,7 @@ class SharedStore(Store):
         with self.lock:
             self.space.check_room()
             made = super().create_item(item)
-            self.space.tell({"type": "item", "item": made, "deleted": False, "saved": False})
+            self.space.tell({"type": "item", "item": made, "new": True, "deleted": False, "saved": False})
         return made
 
     def update_item(self, item_id, changes):
@@ -214,7 +214,7 @@ class SharedStore(Store):
             with self._db() as db:
                 deleted = bool(db.execute("select deleted from items where id = ?", (item_id,)).fetchone()[0])
             # A new size means the file this node holds was saved again or swapped for another.
-            self.space.tell({"type": "item", "item": item, "deleted": deleted, "saved": "size" in data})
+            self.space.tell({"type": "item", "item": item, "new": False, "deleted": deleted, "saved": "size" in data})
         return item
 
 
@@ -507,6 +507,10 @@ def create_server(data_dir, settings=None):
     @app.get("/")
     def index():
         return FileResponse(static / "index.html", headers=PAGE_HEADERS)
+
+    @app.get("/favicon.ico")
+    def icon():
+        return FileResponse(static.parent / "assets" / "dharana.ico")
 
     @app.get("/healthz")
     def health():

@@ -9,6 +9,8 @@ const ARROW = '#7a808a';
 function loadImage(address) {
   return new Promise((resolve) => {
     const image = new Image();
+    // A picture from a shared space comes from the server, and may only be painted when asked for like this.
+    image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
     image.onerror = () => resolve(null);
     image.src = address;

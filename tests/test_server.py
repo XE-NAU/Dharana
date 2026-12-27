@@ -367,11 +367,11 @@ class LiveTest(ServerCase):
         root = self.root("team", ada)
         self.assertEqual(ben_socket.receive_json(), {"type": "root", "root": {"id": root, "name": "Plans"}})
         item = self.node("team", ada, root)
-        self.assertEqual(ben_socket.receive_json(), {"type": "item", "item": item, "deleted": False, "saved": False})
+        self.assertEqual(ben_socket.receive_json(), {"type": "item", "item": item, "new": True, "deleted": False, "saved": False})
 
         moved = self.client.patch(f"/w/team/api/items/{item['id']}", json={"x": 70, "data": {"done": True}}, headers=ben).json()
         heard = ada_socket.receive_json()
-        self.assertEqual(heard, {"type": "item", "item": moved, "deleted": False, "saved": False})
+        self.assertEqual(heard, {"type": "item", "item": moved, "new": False, "deleted": False, "saved": False})
         self.assertEqual((heard["item"]["x"], heard["item"]["data"]), (70, {"title": "A", "done": True}))
 
         self.client.patch(f"/w/team/api/items/{item['id']}", json={"deleted": True}, headers=ada)

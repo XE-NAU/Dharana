@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, fileUrl } from './api.js';
 import { createColors } from './colors.js';
 import { floodFill } from './fill.js';
 import { icon } from './icons.js';
@@ -75,7 +75,7 @@ function spot(event) {
 }
 
 async function save() {
-  if (!art?.dirty) return;
+  if (!art?.dirty || art.waiting) return;
   const { id } = art;
   clearTimeout(art.timer);
   art.dirty = false;
@@ -210,8 +210,31 @@ window.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 
+// Shows the picture as someone else in a shared space saved it. With unsaved strokes here it answers false and
+// holds back saving, so nothing of theirs is lost before the user has chosen: reload(true) or keep().
+export async function reload(force = false, node = null) {
+  if (!art) return true;
+  if ((art.dirty || stroke) && !force) {
+    art.waiting = true;
+    return false;
+  }
+  const { id } = art;
+  const holds = node || art.node;
+  clearTimeout(art.timer);
+  art = null;
+  stroke = null;
+  await open(id, holds);
+  return true;
+}
+
+// Saves what was drawn here over what someone else saved.
+export function keep() {
+  if (art) art.waiting = false;
+  return save();
+}
+
 export async function close() {
-  const leaving = save();
+  const leaving = keep();
   art = null;
   stroke = null;
   await leaving;
@@ -224,7 +247,9 @@ export async function open(id, node) {
   redone = [];
   status.textContent = '';
   const picture = new Image();
-  picture.src = `/files/${node.file}?now=${Date.now()}`;
+  // A picture from a shared space comes from the server, and may only be read back when asked for like this.
+  picture.crossOrigin = 'anonymous';
+  picture.src = `${fileUrl(node)}?now=${Date.now()}`;
   try {
     await picture.decode();
   } catch {
@@ -236,5 +261,5 @@ export async function open(id, node) {
   ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(picture, 0, 0);
-  art = { id, dirty: false, timer: null };
+  art = { id, dirty: false, timer: null, node };
 }
