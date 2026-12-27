@@ -151,14 +151,15 @@ watchColors((library) => {
 });
 
 // Beside the anchor: to its right when there is room, otherwise to its left, and always on the screen.
-// With under set it goes below the anchor instead, for an anchor in the narrow panel at the edge of the window.
+// With under set it goes below the anchor when it fits there, for an anchor in the narrow panel at the edge of the window.
 function place(anchor, under) {
   const rect = anchor.getBoundingClientRect();
   const right = rect.right + 10;
   const fits = right + box.offsetWidth <= window.innerWidth - 8;
   const beside = { x: fits ? right : rect.left - box.offsetWidth - 10, y: rect.top };
   const below = { x: rect.right - box.offsetWidth, y: rect.bottom + 8 };
-  const wanted = under ? below : beside;
+  const room = below.y + box.offsetHeight <= window.innerHeight - 8;
+  const wanted = under && room ? below : beside;
   const spot = onScreen(wanted.x, wanted.y, box.offsetWidth, box.offsetHeight);
   box.style.left = `${spot.x}px`;
   box.style.top = `${spot.y}px`;

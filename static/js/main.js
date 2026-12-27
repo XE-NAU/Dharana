@@ -95,6 +95,8 @@ function renderRoots() {
   document.getElementById('side-home').classList.toggle('active', !current);
   document.getElementById('side-colours').classList.toggle('active', current === STUDIO);
   document.getElementById('side-settings').classList.toggle('active', current === SETTINGS);
+  document.querySelector('#menubar [data-menu="colors"]').classList.toggle('on', current === STUDIO);
+  document.getElementById('open-settings').classList.toggle('on', current === SETTINGS);
   list.replaceChildren();
   for (const entry of roots) {
     const line = el('li', entry.id === current ? 'active' : '');
@@ -181,6 +183,7 @@ function showHome() {
   fresh.append(mark, el('strong', 'name', 'New node'), el('span', 'facts', 'Start a new plan'));
   fresh.addEventListener('click', newRoot);
   homeTiles.replaceChildren(...tiles, fresh);
+  document.getElementById('home-title').textContent = roots.length ? 'Your nodes' : 'Welcome to Dharana';
   homeLead.textContent = roots.length
     ? 'Open a node to carry on, or start a new one.'
     : 'A node holds one plan: cards with bullets, files, pictures and whiteboards. Make your first one to begin.';

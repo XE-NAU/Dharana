@@ -130,6 +130,7 @@ export function onScreen(x, y, width, height) {
 function menuLine(entry, picture, pictures) {
   const button = el('button', entry.danger ? 'danger' : '');
   button.type = 'button';
+  button.setAttribute('role', 'menuitem');
   button.disabled = Boolean(entry.off);
   if (pictures) button.append(picture ? icon(picture) : el('span', 'icon'));
   button.append(el('span', 'label', entry.label));

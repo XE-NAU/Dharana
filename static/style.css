@@ -422,8 +422,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: h
 .pen-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; justify-items: center; }
 .pen-row button { width: 26px; height: 26px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; }
 .pen-row button:hover { background: var(--hover); }
+.pen-row button:active { background: var(--press); }
 .pen-row button.on { border-color: var(--accent); background: var(--panel); }
-.pen-row span { display: block; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--press); }
+.pen-row span { display: block; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
 /* A ring of every colour around the last colour chosen from the popup. */
 .pen-row .more-colours span {
   border: 4px solid transparent;
@@ -475,13 +476,13 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: h
 
 #board-title { position: absolute; left: 22px; top: 14px; margin: 0; max-width: 60%; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
 #hint { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: max-content; max-width: 70%; margin: 0; padding: 14px 22px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--soft); text-align: center; pointer-events: none; }
-#tip { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12px; color: var(--soft); pointer-events: none; }
+#tip { position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 200px); margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 #zoomer { position: absolute; right: 12px; bottom: 10px; z-index: 5; display: flex; align-items: center; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--panel); box-shadow: var(--shadow); cursor: default; }
 #zoomer button { padding: 2px 8px; border-color: transparent; background: none; color: var(--soft); font-size: 12px; }
 #zoomer button:hover { background: var(--hover); color: var(--ink); }
 #zoomer .tool { width: 28px; padding: 2px 0; }
 #zoom { min-width: 50px; font-variant-numeric: tabular-nums; }
-[data-theme="friendly"] #tip { bottom: 96px; }
+[data-theme="friendly"] #tip { left: 50%; bottom: 92px; transform: translateX(-50%); max-width: calc(100% - 24px); }
 [data-theme="friendly"] #zoomer { top: 12px; bottom: auto; }
 
 /* Cards on the board. They are the user's own work, so their size and spacing are the same in every theme. */
@@ -603,7 +604,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: h
 
 /* Menus, tooltips, toasts and dialogs share one look */
 #menu { position: fixed; z-index: 40; min-width: 200px; padding: 5px; display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--lift); }
-#menu button { justify-content: flex-start; gap: 10px; padding: var(--pad-y) 10px; border: 0; border-radius: calc(var(--radius-s) - 1px); background: none; font-weight: 400; text-align: left; transition: none; }
+#menu button { justify-content: flex-start; gap: 10px; padding: var(--pad-y) 10px; border: 0; border-radius: calc(var(--radius-s) - 1px); background: none; font-weight: 400; text-align: left; }
 #menu button:hover, #menu button:focus-visible { background: var(--hover); outline: none; }
 #menu button:active { background: var(--press); }
 #menu button.danger:hover, #menu button.danger:focus-visible { background: var(--danger-soft); }
@@ -754,13 +755,14 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 .colors .wheel { display: block; margin: 0 auto; border-radius: 50%; cursor: crosshair; touch-action: none; }
 .colors .light { width: 100%; margin: 10px 0 8px; }
 .colors .now { display: flex; align-items: center; gap: 8px; }
-.colors .now .chip-now { flex: none; width: 34px; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--line); }
+.colors .now .chip-now { flex: none; width: 34px; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--line-strong); }
 .colors .now input { flex: 1; min-width: 0; font-family: Consolas, "Cascadia Mono", monospace; }
 .colors .now button { flex: none; padding: var(--pad-y) 9px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .colors .swatches { gap: 5px; min-height: 24px; }
-.swatch { width: 26px; height: 26px; padding: 0; border: 1px solid var(--press); border-radius: 7px; transition: transform var(--quick), box-shadow var(--quick); }
-.swatch:hover { border-color: var(--press); transform: scale(1.12); box-shadow: var(--shadow-up); }
+.swatch { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line-strong); border-radius: 7px; transition: transform var(--quick), box-shadow var(--quick); }
+.swatch:hover { border-color: var(--line-strong); transform: scale(1.12); box-shadow: var(--shadow-up); }
+.swatch:active { transform: scale(0.96); }
 .colors .swatch { width: 24px; height: 24px; }
 .colors .swatch.from-browser { border-radius: 50%; }
 .none { font-size: 0.9em; color: var(--faint); }
@@ -815,7 +817,7 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 .picker-head { display: flex; align-items: center; justify-content: space-between; margin: -4px -4px -4px 2px; }
 .picker-row { display: flex; align-items: center; gap: 8px; }
 .picker-formats { display: flex; flex: none; padding: 2px; border-radius: var(--radius-s); background: var(--raised); }
-.picker-formats button { padding: 2px 6px; border: 0; border-radius: calc(var(--radius-s) - 2px); background: none; color: var(--soft); font-size: 11px; font-weight: 600; }
+.picker-formats button { padding: 4px 6px; border: 0; border-radius: calc(var(--radius-s) - 2px); background: none; color: var(--soft); font-size: 11px; font-weight: 600; }
 .picker-formats button[aria-pressed="true"] { background: var(--panel); color: var(--accent-strong); box-shadow: var(--shadow), 0 0 0 1px var(--line); }
 .picker-chip { flex: none; width: 22px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--press); }
 .picker .picker-code { flex: 1; min-width: 0; padding: 3px 7px; font: 500 12px Consolas, "Cascadia Mono", monospace; }
@@ -828,7 +830,12 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 .picker-label { margin: 2px 0 -4px; }
 .picker .picker-number { flex: none; width: 58px; padding: 3px 4px 3px 7px; }
 .picker-swatches { display: flex; flex-wrap: wrap; gap: 5px; max-height: 84px; overflow-y: auto; padding: 2px; }
-.picker-swatches .swatch { width: 22px; height: 22px; border-radius: 6px; }
+.picker-swatches .swatch { width: 24px; height: 24px; border-radius: 6px; }
+
+/* Pressed states for controls whose own hover rule would hide the plain button's */
+.theme-tile:active, .saved-palette:active { background: var(--raised); }
+.key-pick:active, #props .does button:active, #zoomer button:active, #crumbs a:active, .pen-modes .mode:active, #paint-tools button:active, .picker-formats button:active { background: var(--press); }
+.picker-formats button:hover { color: var(--ink); }
 
 /* Focus, and less movement for people who ask for it */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

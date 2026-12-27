@@ -62,7 +62,10 @@ export function setTool(name) {
   if (writing.length) readWriting();
   state.tool = name;
   for (const tool of TOOL_NAMES) viewport.classList.toggle(`tool-${tool}`, tool === name);
-  for (const button of dock.children) button.classList.toggle('on', button.dataset.tool === name);
+  for (const button of dock.children) {
+    button.classList.toggle('on', button.dataset.tool === name);
+    button.setAttribute('aria-pressed', String(button.dataset.tool === name));
+  }
   pens.hidden = name !== 'draw';
   listeners.selection();
   tip.textContent = name === 'select' && freeform() ? TIPS.select.replace('add a node', 'write') : TIPS[name];
