@@ -40,7 +40,7 @@ export function isPage(board = state.board) {
 // Lines other people are drawing at this moment, by the id they gave them: { path, points, timer }.
 const drafts = new Map();
 const DRAFT_POINTS = 40000;
-const DRAFT_LIFE = 10000;
+const DRAFT_LIFE = 30000;
 const undoStack = [];
 const redoStack = [];
 const views = JSON.parse(localStorage.getItem(VIEWS_KEY) || '{}');

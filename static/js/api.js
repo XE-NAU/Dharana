@@ -1,3 +1,7 @@
+import { parseRoot, rootKey as keyOf, splitRoute } from './routes.js';
+
+export { splitRoute };
+
 const SPACES_KEY = 'dharana.spaces';
 const STORED = /^[0-9a-f]{32}$/;
 const FILE_KEY = /^[0-9a-f]{40}$/;
@@ -67,22 +71,15 @@ export function removeSpace(space) {
   localStorage.setItem(SPACES_KEY, JSON.stringify(spaces));
 }
 
-// A top-level node of a shared space is known everywhere by "s/<space id>/<node id>", also in the address.
+// The key a top-level node of a shared space goes by everywhere in the app (see routes.js).
 export function rootKey(space, id) {
-  return `s/${space.id}/${id}`;
+  return keyOf(space.id, id);
 }
 
+// The joined space a root key belongs to (null for a local node, or when that space is not joined here).
 export function splitRoot(key) {
-  const [mark, spaceId, id] = String(key ?? '').split('/');
-  if (mark !== 's' || !id) return { space: null, spaceId: null, id: key };
-  return { space: findSpace(spaceId), spaceId, id };
-}
-
-// The root and the node named in an address: "#/root/node", or "#/s/space/root/node" for a shared board.
-export function splitRoute(hash) {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (parts[0] !== 's') return parts;
-  return [parts.slice(0, 3).join('/'), parts[3]];
+  const { spaceId, id } = parseRoot(key);
+  return { space: spaceId ? findSpace(spaceId) : null, spaceId, id };
 }
 
 // Notes that an item, and the file it holds, belong to a shared space.
@@ -265,6 +262,8 @@ export const api = {
   },
   openUrl: async (url) => {
     if (!onServer) return call('POST', '/api/open', { url });
+    // Anyone in the space can put a link on a board, so only a real web address is ever opened.
+    if (!/^https?:\/\//i.test(String(url))) throw new Error('That cannot be opened');
     window.open(url, '_blank', 'noopener');
     return { ok: true };
   },

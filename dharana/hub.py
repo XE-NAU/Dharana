@@ -6,8 +6,11 @@ import time
 
 from starlette.concurrency import run_in_threadpool
 
-MAX_SOCKETS = 400
+MAX_SOCKETS = 1000
 MAX_PEOPLE = 40
+# One address may hold this many connections, and this many that have not yet shown a token.
+MAX_FROM_ONE = 60
+MAX_UNKNOWN = 8
 MAX_WAITING = 200
 HELLO_SECONDS = 10
 MAX_MESSAGE = 32 * 1024
@@ -52,6 +55,13 @@ def pen_message(message):
     return pen
 
 
+def count(counts, key, change):
+    """Adds to a count kept by key, and drops the key when its count is back to nothing."""
+    counts[key] = counts.get(key, 0) + change
+    if counts[key] <= 0:
+        del counts[key]
+
+
 class Member:
     """One open connection: the page it belongs to and the messages waiting to go out to it."""
 
@@ -88,6 +98,8 @@ class Hub:
     def __init__(self):
         self.rooms = {}
         self.open = 0
+        self.by_address = {}
+        self.unknown = {}
 
     def people(self, space_id):
         return len(self.rooms.get(space_id, ()))
@@ -122,7 +134,7 @@ class Hub:
             return None
         try:
             message = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             message = None
         token = message.get("token") if isinstance(message, dict) else None
         client = message.get("client") if isinstance(message, dict) else None
@@ -132,15 +144,21 @@ class Hub:
             return None
         return Member(socket, client, token)
 
-    async def serve(self, socket, space_id, space_of):
+    async def serve(self, socket, space_id, space_of, address):
         """Runs one connection from start to finish. space_of(token) gives the space a token belongs to."""
-        if self.open >= MAX_SOCKETS:
+        crowded = self.by_address.get(address, 0) >= MAX_FROM_ONE or self.unknown.get(address, 0) >= MAX_UNKNOWN
+        if self.open >= MAX_SOCKETS or crowded:
             await socket.close(TOO_MANY)
             return
         self.open += 1
+        count(self.by_address, address, 1)
         try:
             await socket.accept()
-            member = await self.hello(socket, space_id, space_of)
+            count(self.unknown, address, 1)
+            try:
+                member = await self.hello(socket, space_id, space_of)
+            finally:
+                count(self.unknown, address, -1)
             if member is None:
                 return
             room = self.rooms.setdefault(space_id, set())
@@ -150,6 +168,7 @@ class Hub:
             await self.stay(member, room, space_id)
         finally:
             self.open -= 1
+            count(self.by_address, address, -1)
 
     async def stay(self, member, room, space_id):
         room.add(member)
@@ -186,7 +205,7 @@ class Hub:
                 continue
             try:
                 message = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(message, dict):
                 continue

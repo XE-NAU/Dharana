@@ -111,6 +111,14 @@ class AccountsTest(ServerCase):
         other = self.create("other")
         self.assertEqual(other.status_code, 200)
 
+    def test_a_made_up_address_header_does_not_get_round_the_slowdown(self):
+        self.create("team")
+        for number in range(5):
+            headers = {"X-Real-IP": f"9.9.9.{number}", "X-Forwarded-For": f"8.8.8.{number}"}
+            self.client.post("/api/join", json={"id": "team", "password": "guess"}, headers=headers)
+        stopped = self.client.post("/api/join", json={"id": "team", "password": PASSWORD}, headers={"X-Real-IP": "7.7.7.7"})
+        self.assertEqual(stopped.status_code, 429)
+
     def test_leaving_forgets_the_token(self):
         headers = self.member("team")
         self.assertEqual(self.client.get("/w/team/api/notebooks", headers=headers).status_code, 200)
@@ -122,6 +130,22 @@ class AccountsTest(ServerCase):
         self.assertEqual(self.client.get("/healthz").json(), {"ok": True})
         desktop = TestClient(create_app(self.folder / "desktop"), base_url="http://127.0.0.1")
         self.assertEqual(desktop.get("/api/config").json(), {"mode": "desktop"})
+
+
+class ProxyTest(ServerCase):
+    settings = Settings(behind_proxy=True)
+
+    def test_behind_the_hosts_proxy_each_visitor_is_slowed_down_by_their_own_address(self):
+        self.create("team")
+        guesser = {"X-Forwarded-For": "203.0.113.5, 198.51.100.7"}
+        for _ in range(5):
+            self.assertEqual(self.client.post("/api/join", json={"id": "team", "password": "guess"}, headers=guesser).status_code, 401)
+        self.assertEqual(self.client.post("/api/join", json={"id": "team", "password": PASSWORD}, headers=guesser).status_code, 429)
+        # The last address in the list is the one the proxy itself saw, so putting another in front changes nothing.
+        faked = {"X-Forwarded-For": "1.2.3.4, 198.51.100.7"}
+        self.assertEqual(self.client.post("/api/join", json={"id": "team", "password": PASSWORD}, headers=faked).status_code, 429)
+        other = {"X-Forwarded-For": "198.51.100.99"}
+        self.assertEqual(self.client.post("/api/join", json={"id": "team", "password": PASSWORD}, headers=other).status_code, 200)
 
 
 class SlowdownTest(unittest.TestCase):
@@ -302,6 +326,16 @@ class FilesTest(ServerCase):
         self.assertEqual(saved.status_code, 200)
         self.assertEqual(self.client.get(f"/f/team/{stored['file']}/{stored['key']}").content, b"hello")
 
+    def test_a_space_may_only_have_so_many_things_fetched_from_the_web(self):
+        headers = self.member("team")
+        with mock.patch("dharana.server.FETCHES", 2):
+            answers = [
+                self.client.post("/w/team/api/fetch-image", json={"url": "http://127.0.0.1/a.png"}, headers=headers).status_code
+                for _ in range(3)
+            ]
+            again = self.client.get("/w/team/api/preview?url=http://127.0.0.1/", headers=headers).status_code
+        self.assertEqual((answers, again), ([400, 400, 429], 429))
+
     def test_an_excel_file_that_unpacks_too_big_is_refused(self):
         import zipfile
 
@@ -327,14 +361,26 @@ class LimitsTest(ServerCase):
         long_join = self.client.post("/api/join", json={"id": "team", "password": "x" * 20000})
         self.assertEqual(long_join.status_code, 413)
 
-    def test_a_request_must_say_how_long_it_is(self):
+    def test_each_kind_of_route_takes_only_what_it_needs(self):
         headers = self.member("team")
+        root = self.root("team", headers)
+        note = {"id": new_id(), "notebook_id": root, "kind": "text", "data": {"text": "x" * (1024 * 1024 + 10)}}
+        self.assertEqual(self.client.post("/w/team/api/items", json=note, headers=headers).status_code, 413)
+        cells = {"sheet": "Sheet1", "cells": {"A1": "x" * (1024 * 1024 + 10)}}
+        self.assertEqual(self.client.put(f"/w/team/api/sheet/{new_id()}", json=cells, headers=headers).status_code, 413)
+
+    def test_a_body_that_does_not_say_its_length_is_cut_off_at_the_limit(self):
+        headers = self.member("team")
+        read = []
 
         def parts():
-            yield b'{"id": "x"}'
+            for _ in range(40):
+                read.append(1)
+                yield b"x" * (100 * 1024)
 
         answer = self.client.post("/w/team/api/notebooks", content=parts(), headers=headers)
-        self.assertEqual(answer.status_code, 411)
+        self.assertIn(answer.status_code, (400, 413))
+        self.assertEqual(self.client.get("/w/team/api/notebooks", headers=headers).json(), [])
 
     def test_a_full_space_takes_nothing_more_but_can_still_be_tidied(self):
         headers = self.member("team")
@@ -354,6 +400,33 @@ class LimitsTest(ServerCase):
         self.assertEqual(self.client.patch(f"/w/team/api/items/{item['id']}", json={"x": 50}, headers=headers).status_code, 200)
         self.assertEqual(self.client.patch(f"/w/team/api/items/{item['id']}", json={"deleted": True}, headers=headers).status_code, 200)
         self.assertEqual(self.client.delete(f"/w/team/api/notebooks/{root}", headers=headers).status_code, 200)
+
+
+class TogetherTest(ServerCase):
+    def test_many_requests_at_once_all_land(self):
+        import threading
+
+        headers = self.member("team")
+        root = self.root("team", headers)
+        problems = []
+
+        def work(number):
+            for step in range(15):
+                item = {"id": new_id(), "notebook_id": root, "kind": "text", "x": number, "y": step, "data": {"text": "x"}}
+                made = self.client.post("/w/team/api/items", json=item, headers=headers)
+                moved = self.client.patch(f"/w/team/api/items/{item['id']}", json={"x": 500}, headers=headers)
+                read = self.client.get(f"/w/team/api/notebooks/{root}/canvas", headers=headers)
+                if (made.status_code, moved.status_code, read.status_code) != (200, 200, 200):
+                    problems.append((made.status_code, moved.status_code, read.status_code))
+
+        threads = [threading.Thread(target=work, args=(number,)) for number in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(problems, [])
+        items = self.client.get(f"/w/team/api/notebooks/{root}/canvas", headers=headers).json()["items"]
+        self.assertEqual((len(items), {item["x"] for item in items}), (120, {500}))
 
 
 class LiveTest(ServerCase):
@@ -457,6 +530,23 @@ class LiveTest(ServerCase):
         ada_socket.send_json({**pen, "points": [5, 6]})
         self.assertEqual(ben_socket.receive_json()["points"], [5, 6])
 
+    def test_one_address_cannot_hold_many_sockets_that_never_sign_in(self):
+        waiting = []
+        for _ in range(8):
+            socket = self.client.websocket_connect("/w/team/ws")
+            socket.__enter__()
+            self.addCleanup(socket.__exit__, None, None, None)
+            waiting.append(socket)
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect("/w/team/ws"):
+                pass
+        # Once one of them is gone there is room again.
+        waiting[0].send_json({"type": "hello", "token": "nonsense", "client": new_id()})
+        with self.assertRaises(WebSocketDisconnect):
+            waiting[0].receive_json()
+        ada = self.member("team")
+        self.socket("team", ada)
+
     def test_a_giant_message_closes_the_socket(self):
         ada = self.member("team")
         socket = self.socket("team", ada)
@@ -534,16 +624,46 @@ if hasattr(os, "startfile"):
 import server_main
 from fastapi.testclient import TestClient
 
-client = TestClient(server_main.create_server(tempfile.mkdtemp()))
-assert client.get("/healthz").json() == {"ok": True}
-made = client.post("/api/spaces", json={"id": "linux", "password": "long enough"})
-headers = {"Authorization": "Bearer " + made.json()["token"]}
-assert client.get("/w/linux/api/notebooks", headers=headers).json() == []
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+    client = TestClient(server_main.create_server(folder))
+    assert client.get("/healthz").json() == {"ok": True}
+    made = client.post("/api/spaces", json={"id": "linux", "password": "long enough"})
+    headers = {"Authorization": "Bearer " + made.json()["token"]}
+    assert client.get("/w/linux/api/notebooks", headers=headers).json() == []
 assert not [name for name in sys.modules if name.split(".")[0] in BLOCKED]
 print("started")
 """
         done = subprocess.run([sys.executable, "-W", "ignore", "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(done.stdout.strip(), "started", done.stderr)
+
+    def test_started_as_root_it_takes_the_data_folder_and_becomes_an_ordinary_user(self):
+        import server_main
+
+        calls = []
+        user = mock.Mock(pw_uid=1000, pw_gid=1000, pw_dir="/home/dharana")
+        system = {
+            "geteuid": lambda: 0,
+            "chown": lambda path, uid, gid: calls.append(("chown", Path(path).name, uid, gid)),
+            "setgroups": lambda groups: calls.append(("setgroups", groups)),
+            "setgid": lambda gid: calls.append(("setgid", gid)),
+            "setuid": lambda uid: calls.append(("setuid", uid)),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "spaces.db").write_bytes(b"")
+            with mock.patch.multiple(server_main.os, create=True, **system), mock.patch.dict(server_main.os.environ), \
+                    mock.patch.dict(sys.modules, {"pwd": mock.Mock(getpwnam=lambda name: user)}):
+                server_main.leave_root(Path(folder))
+            name = Path(folder).name
+        # The folder and what is in it change hands first. Root is given up last, when nothing else needs it.
+        self.assertEqual(calls, [("chown", name, 1000, 1000), ("chown", "spaces.db", 1000, 1000),
+                                 ("setgroups", []), ("setgid", 1000), ("setuid", 1000)])
+
+    def test_started_as_an_ordinary_user_it_changes_nothing(self):
+        import server_main
+
+        with mock.patch.object(server_main.os, "geteuid", lambda: 1000, create=True), \
+                mock.patch.object(server_main.os, "setuid", side_effect=AssertionError, create=True):
+            server_main.leave_root(Path("."))
 
 
 if __name__ == "__main__":

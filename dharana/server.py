@@ -32,6 +32,11 @@ MB = 1024 * 1024
 DAY = 24 * 60 * 60
 OPEN_SPACES = 64
 SMALL_BODY = 16 * 1024
+# The biggest request each kind of route takes. A stored file may be as big as the server's upload limit.
+FILE_BODIES = ("/api/files", "/api/pdf", "/api/paint/")
+TEXT_BODY = 9 * MB
+OTHER_BODY = MB
+FETCHES = 120
 MAX_DATA = 512 * 1024
 MAX_SHEET = 10 * MB
 FULL = "This shared space is full. Delete a whole node from the sidebar to make room."
@@ -243,7 +248,10 @@ class SharedFiles(Files):
 
     def editable(self, stored, ending):
         self.space.check_room()
-        return super().editable(stored, ending)
+        path = super().editable(stored, ending)
+        if ending in SHEETS and unpacked_size(path) > MAX_SHEET:
+            raise Invalid("This Excel file has grown too big to change here. Download it and use Excel.")
+        return path
 
     def write_text(self, stored, text):
         self.space.check_room()
@@ -340,6 +348,7 @@ class Server:
         self.spaces = OrderedDict()
         self.lock = threading.Lock()
         self.heavy = asyncio.Semaphore(4)
+        self.warned = False
 
     def sign(self, space_id, stored):
         """The key that makes a file's link: only this server can work it out, and it fits this one file only."""
@@ -374,6 +383,13 @@ class Server:
             real = headers.get("x-real-ip") or headers.get("x-forwarded-for", "").split(",")[-1]
             if real.strip():
                 return real.strip()[:64]
+            if not self.warned:
+                self.warned = True
+                print(
+                    "DHARANA_PROXY=1 is set, but a request came without an X-Real-IP or X-Forwarded-For header."
+                    " Everyone now counts as one address for the sign-in limits. Unset DHARANA_PROXY if no proxy is in front.",
+                    flush=True,
+                )
         return client.host if client else "unknown"
 
 
@@ -386,29 +402,58 @@ def answer(status, message, headers=None):
     return JSONResponse({"detail": message}, status_code=status, headers=headers)
 
 
+class TooLarge(Exception):
+    pass
+
+
 class BodyLimit:
-    """Refuses a request whose body is bigger than allowed, before any of it is read."""
+    """Refuses a request whose body is bigger than its route may take. When the request says how long it is,
+    that happens before any of it is read. Otherwise the reading stops as soon as the limit is passed."""
 
     def __init__(self, app, settings):
         self.app = app
         self.settings = settings
 
+    def limit(self, path):
+        """The most bytes a request to this path may carry, and what to say when it carries more."""
+        too_much = "That is too much to send at once."
+        if not path.startswith("/w/"):
+            return SMALL_BODY, too_much
+        route = "/" + path.split("/", 3)[-1]
+        if route.startswith(FILE_BODIES):
+            most = self.settings.max_upload
+            # The extra megabyte is for what a browser wraps around a file when it sends it.
+            return most + MB, f"That file is larger than {most // MB} MB, the most this server takes."
+        return (TEXT_BODY if route.startswith("/api/text/") else OTHER_BODY), too_much
+
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        headers = dict(scope["headers"])
-        length = headers.get(b"content-length", b"")
-        has_body = scope["method"] in ("POST", "PUT", "PATCH")
-        limit = self.settings.max_upload + MB if scope["path"].startswith("/w/") else SMALL_BODY
-        if b"transfer-encoding" in headers or (has_body and not length.isdigit()):
-            response = answer(411, "The request has to say how long it is.")
-        elif length.isdigit() and int(length) > limit:
-            response = answer(413, f"That is larger than {self.settings.max_upload // MB} MB, the most this server takes.")
-        else:
-            await self.app(scope, receive, send)
+        limit, message = self.limit(scope["path"])
+        refusal = answer(413, message)
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            await refusal(scope, receive, send)
             return
-        await response(scope, receive, send)
+        seen = {"bytes": 0, "answered": False}
+
+        async def counted():
+            message = await receive()
+            seen["bytes"] += len(message.get("body", b""))
+            if seen["bytes"] > limit:
+                raise TooLarge()
+            return message
+
+        async def sending(message):
+            seen["answered"] = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted, sending)
+        except TooLarge:
+            if not seen["answered"]:
+                await refusal(scope, receive, send)
 
 
 class Gate:
@@ -432,6 +477,13 @@ class Gate:
         if space is None or not path.startswith(SHARED_ROUTES):
             await answer(404, "Not found")(scope, receive, send)
             return
+        if path.startswith(("/api/fetch-image", "/api/preview")):
+            # The server fetches these from the web itself, so one space may not ask for too many.
+            wait = self.server.slow.wait(("fetch", space_id), FETCHES)
+            if wait:
+                await answer(429, "Too many links and pictures were fetched. Try again in a few minutes.")(scope, receive, send)
+                return
+            self.server.slow.add(("fetch", space_id))
         asking.set(request.headers.get("x-dharana-client", "")[:64])
         inner = dict(scope, path=path, raw_path=path.encode("utf-8"), root_path="")
         if path.startswith(FILE_EDITS):
@@ -565,7 +617,8 @@ def create_server(data_dir, settings=None):
 
     @app.websocket("/w/{space_id}/ws")
     async def live(socket: WebSocket, space_id: str):
-        await server.hub.serve(socket, space_id, server.accounts.space_of)
+        address = server.address(socket.headers, socket.client)
+        await server.hub.serve(socket, space_id, server.accounts.space_of, address)
 
     app.mount("/w", Gate(server))
     app.mount("/static", Pages(directory=static), name="static")

@@ -99,7 +99,7 @@ class DiscardIn(BaseModel):
 
 
 def create_app(data_dir, launch=launch, downloads=None, shared=None):
-    # shared is given by the server (dharana/server.py) when this app holds one shared space instead of the desktop's nodes.
+    # shared is given by dharana/server.py when this app serves one shared space instead of the desktop's nodes.
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     downloads = Path(downloads) if downloads else Path.home() / "Downloads"

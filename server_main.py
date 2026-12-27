@@ -4,6 +4,7 @@ PORT is the port to listen on (8080 when not set) and DHARANA_DATA the folder th
 It listens on every address of the computer. DHARANA_HOST=127.0.0.1 keeps it to this computer, for testing.
 """
 import os
+import sys
 from pathlib import Path
 
 import uvicorn
@@ -40,12 +41,17 @@ def main():
     data = Path(os.environ.get("DHARANA_DATA", "data"))
     data.mkdir(parents=True, exist_ok=True)
     leave_root(data)
+    if not os.access(data, os.W_OK):
+        sys.exit(
+            f"The data folder {data} cannot be written to. On Railway a volume belongs to root: "
+            "add the variable RAILWAY_RUN_UID=0 so the server can take the folder over when it starts."
+        )
     app = create_server(data, settings_from_environment())
     print(f"Dharana server is listening on port {port}. Data is kept in {data.resolve()}.", flush=True)
     # The access log is off because the address of a stored file is itself the key to that file.
     uvicorn.run(
         app, host=os.environ.get("DHARANA_HOST", "0.0.0.0"), port=port, access_log=False, server_header=False, proxy_headers=False,
-        ws_max_size=64 * 1024, log_level="warning",
+        ws_max_size=64 * 1024, limit_concurrency=2000, log_level="warning",
     )
 
 

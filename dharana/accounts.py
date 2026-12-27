@@ -70,6 +70,9 @@ class Slowdown:
         with self.lock:
             if len(self.seen) > 20000:
                 self.seen = {name: entry for name, entry in self.seen.items() if entry[1] + WINDOW > now}
+            if len(self.seen) > 20000:
+                # Never let the list grow without end, even if that forgets who was being slowed down.
+                self.seen = {}
             count, started = self.seen.get(key, (0, now))
             if started + WINDOW <= now:
                 count, started = 0, now
