@@ -1,5 +1,5 @@
 import { addFiles, addLink, setOpenNode } from './actions.js';
-import { api, splitRoute } from './api.js';
+import { api, spaces, splitRoot, splitRoute } from './api.js';
 import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
 import { loadColors } from './colors.js';
 import './colorsync.js';
@@ -25,6 +25,7 @@ const world = document.getElementById('world');
 const home = document.getElementById('home');
 const homeLead = document.getElementById('home-lead');
 const homeTiles = document.getElementById('home-tiles');
+const homeShared = document.getElementById('home-shared');
 const hint = document.getElementById('hint');
 const tip = document.getElementById('tip');
 const zoomer = document.getElementById('zoomer');
@@ -55,6 +56,7 @@ let lastRoot = null;
 let placed = 0;
 let trail = [];
 let board = null;
+let homeTurn = 0;
 
 function route() {
   const [root = null, node = null] = splitRoute(location.hash);
@@ -177,7 +179,23 @@ function nodeTile(entry) {
   return tile;
 }
 
+// The nodes of each shared space joined on this device get tiles too, under the name of the space.
+// turn says which showing of the first screen asked: an answer that comes back late is dropped.
+async function showShared(turn) {
+  const groups = [];
+  for (const space of spaces) {
+    const found = await api.spaceRoots(space).catch(() => []);
+    if (!found.length) continue;
+    const tiles = el('div', 'tiles');
+    tiles.append(...found.map(nodeTile));
+    groups.push(el('h3', '', `Shared space "${space.id}"`), tiles);
+  }
+  if (turn === homeTurn) homeShared.replaceChildren(...groups);
+}
+
 function showHome() {
+  homeTurn += 1;
+  showShared(homeTurn);
   const tiles = roots.map(nodeTile);
   const fresh = el('button', 'tile new');
   fresh.type = 'button';
@@ -269,7 +287,8 @@ async function newRoot() {
   if (!name) return;
   try {
     const made = await api.createRoot(crypto.randomUUID(), name);
-    roots.push(made);
+    // On the hosted server a new node lands in a shared space, and the Shared list shows it.
+    if (!splitRoot(made.id).spaceId) roots.push(made);
     go(made.id);
   } catch (error) {
     toast(error.message);
