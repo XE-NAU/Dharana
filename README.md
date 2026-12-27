@@ -87,7 +87,7 @@ Colors in the menu bar opens the Colours page, where palettes are made.
 - **Palette from a picture:** choose a picture, or drop one on the page, to get its main colours.
 - **Save palette:** keeps the palette under its name. Saving again with the same name updates it. Click a saved palette to open it.
 - **Export:** saves the palette to your Downloads folder as a picture (`.png`) or as a list of colour codes (`.txt`).
-- **Save this colour:** keeps the selected colour by itself. Colours sent by the browser extension will be listed here too, once it is built.
+- **Save this colour:** keeps the selected colour by itself. Colours picked with the browser extension are listed here too.
 
 Saved colours and palette colours are offered as pen colours in the Draw tool, and in the colour panel beside every drawing.
 
@@ -124,12 +124,41 @@ Other controls:
 
 Deleted things come back with Ctrl + Z while you stay on the same board, and are removed for good after 30 days. Deleting a top-level node cannot be undone.
 
+## Pick colours from the browser
+
+Dharana comes with a small extension for Chrome and Edge. It lets you pick any colour you see on a web page and saves it in Dharana's saved colours. Firefox is not supported, because it has no eyedropper.
+
+**Install it once**
+
+1. Open Edge and type `edge://extensions` in the address bar (in Chrome: `chrome://extensions`).
+2. Turn on **Developer mode** (a switch on that page).
+3. Press **Load unpacked**.
+4. Choose the `extension` folder inside the Dharana folder and press **Select folder**.
+5. Press the puzzle-piece button on the toolbar and pin "Dharana colour picker", so its button stays visible.
+
+**Use it**
+
+1. Open a web page and press the Dharana button on the toolbar.
+2. Press **Pick a colour from this page**. The pointer becomes a magnifier.
+3. Click the colour you want. Press Esc to cancel.
+
+The colour appears in Dharana within a few seconds, on the Colours page and beside a drawing. Its tooltip says which site it came from.
+
+If Dharana is closed, the colour is kept in the extension and the button shows how many are waiting. They are sent the next time you open the popup, pick another colour, or start the browser while Dharana is open.
+
+The popup also lists your last colours. Click one to copy its code.
+
+**Good to know**
+
+- The eyedropper does not run on browser pages (settings, new tab), the extension store, PDF files, or pages whose address starts with `http://`. The popup tells you when that happens.
+- The extension talks only to Dharana on this computer. It cannot read your pages, and it sends nothing to the internet.
+- If you move the Dharana folder, remove the extension and load it again from the new place.
+
 ## Not built yet
 
 - Shared nodes with an ID and password, synced live between computers
 - One pen that tidies shapes and reads handwriting by itself
 - An Export button for boards
-- Browser extension that sends picked colours to Dharana
 - Android app
 
 ## For developers
