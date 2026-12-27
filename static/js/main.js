@@ -1,13 +1,15 @@
 import { addFiles, addLink, setOpenNode } from './actions.js';
-import { api, splitRoute } from './api.js';
+import { api, spaces, splitRoot, splitRoute } from './api.js';
 import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
 import { loadColors } from './colors.js';
 import './colorsync.js';
+import { icon } from './icons.js';
 import { setTool } from './input.js';
 import { asUrl } from './links.js';
 import * as paint from './paint.js';
 import { boardPicture } from './pdf.js';
 import './props.js';
+import { closeSettings, openSettings } from './settings.js';
 import { copyEntries } from './share.js';
 import * as sheet from './sheet.js';
 import { closeStudio, openStudio } from './studio.js';
@@ -20,7 +22,10 @@ const title = document.getElementById('board-title');
 const panel = document.getElementById('panel');
 const viewport = document.getElementById('viewport');
 const world = document.getElementById('world');
-const welcome = document.getElementById('welcome');
+const home = document.getElementById('home');
+const homeLead = document.getElementById('home-lead');
+const homeTiles = document.getElementById('home-tiles');
+const homeShared = document.getElementById('home-shared');
 const hint = document.getElementById('hint');
 const tip = document.getElementById('tip');
 const zoomer = document.getElementById('zoomer');
@@ -38,14 +43,20 @@ const HINTS = {
   draw: 'Drag to draw. Use Shape for perfect lines and circles, or Write to turn handwriting into text.',
 };
 
-// The Colours page has its own address, so Back and Forward work with it like any other page.
+// The Colours and Settings pages have their own addresses, so Back and Forward work with them like any other page.
 const STUDIO = '~colours';
+const SETTINGS = '~settings';
+// When each node was last opened on this computer, for the tiles on the first screen.
+const OPENED_KEY = 'dharana.opened';
+const DAY = 24 * 60 * 60 * 1000;
 
+const opened = JSON.parse(localStorage.getItem(OPENED_KEY) || '{}');
 let roots = [];
 let lastRoot = null;
 let placed = 0;
 let trail = [];
 let board = null;
+let homeTurn = 0;
 
 function route() {
   const [root = null, node = null] = splitRoute(location.hash);
@@ -75,26 +86,35 @@ listeners.changed = () => {
   hint.hidden = !state.rootId || filled || Boolean(world.querySelector('.draft'));
 };
 
+function rootMenu(entry, button) {
+  const rect = button.getBoundingClientRect();
+  showMenu(rect.left, rect.bottom + 4, [
+    { label: 'Rename', run: () => renameRoot(entry) },
+    ...copyEntries(entry),
+    { label: 'Delete', run: () => deleteRoot(entry), danger: true },
+  ]);
+}
+
 function renderRoots() {
   const current = route().root;
+  document.getElementById('side-home').classList.toggle('active', !current);
+  document.getElementById('side-colours').classList.toggle('active', current === STUDIO);
+  document.getElementById('side-settings').classList.toggle('active', current === SETTINGS);
+  document.querySelector('#menubar [data-menu="colors"]').classList.toggle('on', current === STUDIO);
+  document.getElementById('open-settings').classList.toggle('on', current === SETTINGS);
   list.replaceChildren();
   for (const entry of roots) {
     const line = el('li', entry.id === current ? 'active' : '');
-    const link = el('a', '', entry.name);
+    const link = el('a', 'side-row');
     link.href = address(entry.id);
     link.title = entry.name;
     link.draggable = false;
-    const more = el('button', 'more', '\u22ef');
+    link.append(icon('node'), el('span', '', entry.name));
+    const more = el('button', 'more tool');
     more.type = 'button';
     more.title = 'Rename or delete';
-    more.addEventListener('click', () => {
-      const rect = more.getBoundingClientRect();
-      showMenu(rect.left, rect.bottom + 4, [
-        { label: 'Rename', run: () => renameRoot(entry) },
-        ...copyEntries(entry),
-        { label: 'Delete', run: () => deleteRoot(entry), danger: true },
-      ]);
-    });
+    more.append(icon('more'));
+    more.addEventListener('click', () => rootMenu(entry, more));
     line.append(link, more);
     list.append(line);
   }
@@ -110,30 +130,84 @@ function showPage(kind, id, node) {
   panel.hidden = Boolean(PAGES[kind]);
 }
 
-function showStudio() {
+// The first screen, Colours and Settings are whole pages: no board and no tools beside them.
+function showPlain(label) {
   clearCanvas();
   board = null;
   trail = [];
   showPage(null);
   viewport.hidden = true;
   panel.hidden = true;
-  welcome.hidden = true;
-  crumbs.replaceChildren(el('span', 'here', 'Colours'));
-  document.title = 'Colours - Dharana';
-  openStudio();
+  crumbs.replaceChildren(el('span', 'here', label));
+  document.title = `${label} - Dharana`;
 }
 
-function showEmpty() {
-  clearCanvas();
-  board = null;
-  trail = [];
-  showPage(null);
-  crumbs.replaceChildren();
-  title.textContent = '';
-  for (const part of [tip, zoomer]) part.hidden = true;
-  setTool('select');
-  welcome.hidden = false;
-  document.title = 'Dharana';
+function openedText(time) {
+  if (!time) return 'Not opened yet';
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / DAY);
+  if (days < 1) return 'Opened today';
+  return days === 1 ? 'Opened yesterday' : `Opened ${days} days ago`;
+}
+
+// What is inside a node is counted from its top board, which the app can already ask for.
+async function fillTile(entry, facts, meter) {
+  try {
+    const found = await api.canvas(entry.id);
+    const nodes = found.items.filter((item) => item.kind === 'node').length;
+    const bullets = Object.values(found.children).flat();
+    const done = bullets.filter((step) => step.done).length;
+    const inside = nodes === 1 ? '1 node' : `${nodes} nodes`;
+    facts.textContent = bullets.length ? `${inside} \u00b7 ${done} of ${bullets.length} bullets done` : inside;
+    meter.hidden = !bullets.length;
+    meter.firstChild.style.width = `${bullets.length ? (done / bullets.length) * 100 : 0}%`;
+  } catch {
+    facts.textContent = '';
+  }
+}
+
+function nodeTile(entry) {
+  const tile = el('a', 'tile');
+  tile.href = address(entry.id);
+  tile.draggable = false;
+  const mark = el('span', 'tile-icon');
+  mark.append(icon('node'));
+  const facts = el('span', 'facts', '\u00a0');
+  const meter = el('span', 'meter');
+  meter.append(el('span'));
+  tile.append(mark, el('strong', 'name', entry.name), facts, meter, el('span', 'when', openedText(opened[entry.id])));
+  fillTile(entry, facts, meter);
+  return tile;
+}
+
+// The nodes of each shared space joined on this device get tiles too, under the name of the space.
+// turn says which showing of the first screen asked: an answer that comes back late is dropped.
+async function showShared(turn) {
+  const groups = [];
+  for (const space of spaces) {
+    const found = await api.spaceRoots(space).catch(() => []);
+    if (!found.length) continue;
+    const tiles = el('div', 'tiles');
+    tiles.append(...found.map(nodeTile));
+    groups.push(el('h3', '', `Shared space "${space.id}"`), tiles);
+  }
+  if (turn === homeTurn) homeShared.replaceChildren(...groups);
+}
+
+function showHome() {
+  homeTurn += 1;
+  showShared(homeTurn);
+  const tiles = roots.map(nodeTile);
+  const fresh = el('button', 'tile new');
+  fresh.type = 'button';
+  const mark = el('span', 'tile-icon');
+  mark.append(icon('plus'));
+  fresh.append(mark, el('strong', 'name', 'New node'), el('span', 'facts', 'Start a new plan'));
+  fresh.addEventListener('click', newRoot);
+  homeTiles.replaceChildren(...tiles, fresh);
+  document.getElementById('home-title').textContent = roots.length ? 'Your nodes' : 'Welcome to Dharana';
+  homeLead.textContent = roots.length
+    ? 'Open a node to carry on, or start a new one.'
+    : 'A node holds one plan: cards with bullets, files, pictures and whiteboards. Make your first one to begin.';
 }
 
 function showBoard(data) {
@@ -141,9 +215,10 @@ function showBoard(data) {
   trail = [{ label: data.notebook.name, node: null }];
   for (const part of data.path) trail.push({ label: part.title || 'Untitled', node: part.id, kind: part.type });
   lastRoot = data.notebook.id;
+  opened[lastRoot] = Date.now();
+  localStorage.setItem(OPENED_KEY, JSON.stringify(opened));
   const here = trail[trail.length - 1];
 
-  welcome.hidden = true;
   for (const part of [tip, zoomer]) part.hidden = false;
   showPage(data.board, here.node, data.node);
   if (data.moved) setTool(data.board === 'draw' ? 'draw' : 'select');
@@ -153,7 +228,7 @@ function showBoard(data) {
 
   crumbs.replaceChildren();
   trail.forEach((part, index) => {
-    if (index) crumbs.append(el('span', 'sep', '/'));
+    if (index) crumbs.append(icon('chevron-right'));
     if (index === trail.length - 1) {
       crumbs.append(el('span', 'here', part.label));
       return;
@@ -173,14 +248,14 @@ function showBoard(data) {
 async function load() {
   const { root, node } = route();
   renderRoots();
-  if (root === STUDIO) {
-    showStudio();
-    return;
-  }
-  closeStudio();
-  if (!root) {
-    if (roots.length) location.replace(address(roots[0].id));
-    else showEmpty();
+  home.hidden = Boolean(root);
+  if (root === STUDIO) openStudio();
+  else closeStudio();
+  if (root === SETTINGS) openSettings();
+  else closeSettings();
+  if (!root || root === STUDIO || root === SETTINGS) {
+    showPlain({ [STUDIO]: 'Colours', [SETTINGS]: 'Settings' }[root] || 'All nodes');
+    if (!root) showHome();
     return;
   }
   try {
@@ -201,7 +276,7 @@ async function load() {
       return;
     }
     roots = roots.filter((entry) => entry.id !== root);
-    go(roots[0]?.id);
+    go(null);
   }
 }
 
@@ -212,7 +287,8 @@ async function newRoot() {
   if (!name) return;
   try {
     const made = await api.createRoot(crypto.randomUUID(), name);
-    roots.push(made);
+    // On the hosted server a new node lands in a shared space, and the Shared list shows it.
+    if (!splitRoot(made.id).spaceId) roots.push(made);
     go(made.id);
   } catch (error) {
     toast(error.message);
@@ -242,8 +318,10 @@ async function deleteRoot(entry) {
   try {
     await api.deleteRoot(entry.id);
     roots = roots.filter((other) => other.id !== entry.id);
-    if (route().root === entry.id) go(roots[0]?.id);
-    else renderRoots();
+    if (lastRoot === entry.id) lastRoot = null;
+    if (route().root === entry.id) go(null);
+    else if (home.hidden) renderRoots();
+    else load();
   } catch (error) {
     toast(error.message);
   }
@@ -281,49 +359,64 @@ async function savePdf() {
   }
 }
 
+// The drawing page has its own buttons for these, so its menu entries press them.
+// An entry cannot be chosen while its button is switched off, for example Redo with nothing to redo.
+function pressEntry(label, buttonId, picture, keys) {
+  const button = document.getElementById(buttonId);
+  return { label, run: () => button.click(), icon: picture, keys, off: button.disabled };
+}
+
 // What each menu offers depends on what is open: nothing, a board, or a page with its own editor.
 function menuEntries(name) {
   const onBoard = Boolean(board) && !PAGES[board];
   const entries = [];
-  const add = (label, run) => entries.push({ label, run });
+  const add = (label, run, picture, keys) => entries.push({ label, run, icon: picture, keys });
   if (name === 'file') {
-    add('New node', newRoot);
-    if (onBoard) add('Add file', () => fileInput.click());
-    if (onBoard) add('Add link or video', newLink);
-    if (board === 'board' || board === 'draw') add('Save page as PDF', savePdf);
+    add('New node', newRoot, 'plus');
+    if (onBoard) add('Add file', () => fileInput.click(), 'upload');
+    if (onBoard) add('Add link or video', newLink, 'link');
+    if (board === 'board' || board === 'draw') add('Save page as PDF', savePdf, 'pdf');
+    add('Settings', () => go(SETTINGS), 'gear');
+  } else if (name === 'edit' && board === 'paint') {
+    entries.push(pressEntry('Undo', 'paint-undo', 'undo', 'Ctrl + Z'), pressEntry('Redo', 'paint-redo', 'redo', 'Ctrl + Y'));
+    entries.push(pressEntry('Resize', 'paint-resize', 'fit'), pressEntry('Crop to selection', 'paint-crop', 'box'));
+    entries.push(pressEntry('Clear the layer', 'paint-clear', 'eraser'));
+  } else if (name === 'view' && board === 'paint') {
+    entries.push(pressEntry('Zoom in', 'paint-zoom-in', 'zoom-in', 'Ctrl + scroll'), pressEntry('Zoom out', 'paint-zoom-out', 'zoom-out'));
+    entries.push(pressEntry('Fit the picture in the window', 'paint-zoom', 'fit'));
   } else if (name === 'edit' && onBoard) {
-    add('Undo', undo);
-    add('Redo', redo);
-    if (state.items.has(state.selected)) add('Delete what is selected', () => remove(state.selected));
+    add('Undo', undo, 'undo', 'Ctrl + Z');
+    add('Redo', redo, 'redo', 'Ctrl + Y');
+    if (state.items.has(state.selected)) add('Delete what is selected', () => remove(state.selected), 'trash', 'Del');
   } else if (name === 'view' && onBoard) {
-    add('Zoom in', () => zoomAt(state.view.z * 1.25));
-    add('Zoom out', () => zoomAt(state.view.z / 1.25));
-    add('Actual size', () => zoomAt(1));
-    add('Show all', showAll);
+    add('Zoom in', () => zoomAt(state.view.z * 1.25), 'zoom-in', 'Ctrl + scroll');
+    add('Zoom out', () => zoomAt(state.view.z / 1.25), 'zoom-out');
+    add('Actual size', () => zoomAt(1), 'actual');
+    add('Show all', showAll, 'fit');
   }
-  if (!entries.length) add('Nothing here for this page', () => {});
+  if (!entries.length) entries.push({ label: 'Nothing here for this page', run: () => {}, off: true });
   return entries;
 }
 
-for (const button of document.querySelectorAll('#menubar button')) {
+for (const button of document.querySelectorAll('#menubar [data-menu]')) {
   button.addEventListener('click', () => {
     if (button.dataset.menu === 'colors') {
-      location.hash = address(STUDIO);
+      go(STUDIO);
       return;
     }
     const rect = button.getBoundingClientRect();
-    showMenu(rect.left, rect.bottom + 2, menuEntries(button.dataset.menu));
+    showMenu(rect.left, rect.bottom + 4, menuEntries(button.dataset.menu));
   });
 }
 
+document.getElementById('open-settings').addEventListener('click', () => go(SETTINGS));
 document.getElementById('nav-back').addEventListener('click', () => history.back());
 document.getElementById('nav-forward').addEventListener('click', () => history.forward());
 document.getElementById('nav-home').addEventListener('click', () => {
   const { root } = route();
-  go(root && root !== STUDIO ? root : lastRoot || roots[0]?.id);
+  go(root && root !== STUDIO && root !== SETTINGS ? root : lastRoot);
 });
 document.getElementById('new-root').addEventListener('click', newRoot);
-document.getElementById('first-root').addEventListener('click', newRoot);
 fileInput.addEventListener('change', () => {
   const files = [...fileInput.files];
   fileInput.value = '';
