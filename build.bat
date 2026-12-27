@@ -11,6 +11,8 @@ set "WORK=%TEMP%\dharana-build"
     --workpath "%WORK%" --specpath "%WORK%" --distpath "%~dp0dist" ^
     --icon "%~dp0assets\dharana.ico" --add-data "%~dp0static;static" ^
     --collect-submodules uvicorn --collect-all winrt "%~dp0main.py" || goto :failed
+rem The browser extension is loaded from a folder, so a copy goes beside the exe.
+xcopy /E /I /Y /Q "%~dp0extension" "%~dp0dist\extension" >nul
 echo.
 echo Built dist\Dharana.exe
 goto :eof

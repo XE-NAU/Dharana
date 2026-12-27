@@ -26,10 +26,20 @@ Your nodes are kept in `%LOCALAPPDATA%\Dharana`. Copy that folder to back up or 
 
 ## The window
 
-- **Menu bar:** File (new node, add a file or link, save a page as PDF), Edit (undo, redo, delete), View (zoom, show all) and Colors (the Colours page).
+- **First screen:** with no node open you see a tile for each node and a "New node" tile. "All nodes" in the sidebar, or the name Dharana, brings you back to it.
+- **Menu bar:** File (new node, add a file or link, save a page as PDF, Settings), Edit (undo, redo, delete), View (zoom, show all) and Colors (the Colours page). The gear at the right opens Settings.
 - **Address line:** Back and Forward step through the pages you have visited, and Home goes to the top board of the node you are in. Next to them is where you are. A node's name in the address is only a label, because a node has no page of its own.
 - **Left:** your top-level nodes under Local, and the shared spaces you have joined under Shared.
-- **Right:** the tools, and Properties for whatever is selected.
+- **Right:** the tools, and Properties for whatever is selected. In the Friendly theme the tools float over the bottom of the board instead.
+
+## Settings
+
+Open Settings with the gear at the top right, or File, then Settings.
+
+- **Theme:** Friendly (light and roomy), Studio (dark and compact, like a drawing program) or Document (plain, text first). Boards and pages stay light paper in every theme.
+- **Keyboard shortcuts:** every tool of the board and of the drawing page is listed with its key. Click a tool and press a letter or a digit to change it. A key that another tool already has is refused, and you are told which tool has it. The cross clears a shortcut, and "Reset to defaults" brings the original keys back.
+
+Settings are kept on this computer.
 
 ## Nodes and bullets
 
@@ -41,7 +51,7 @@ A node is a list of bullets. Double-click its title to rename it. With a node se
 
 ### Bullets
 
-Type in "Add bullet" and press Enter for a plain step. Point at **Kind** next to it to add another kind. Each kind shows its icon at the end of the bullet and opens on double-click:
+Click "Add bullet", type, and press Enter for a plain step. Pointing at "Add bullet" opens a list beside it with the other kinds. Each kind shows its icon at the end of the bullet and opens on double-click:
 
 | Kind | What opens |
 |---|---|
@@ -93,7 +103,8 @@ Colors in the menu bar opens the Colours page, where palettes are made.
 - **Wheel:** every colour of the palette is a dot. Drag a dot, and the other colours move with it to keep the colour rule. The slider under the wheel sets the brightness of the selected colour.
 - **Colour rule:** Analogous, Monochromatic, Complementary, Split complementary, Triad, Square, Compound and Shades. Custom lets each colour be changed by itself.
 - **Number of colours:** from 2 to 10.
-- **Strips:** click a strip to select that colour. Its code, such as `#3B5BDB`, can be typed over.
+- **Strips:** click a strip to select that colour. Its code, such as `#3B5BDB`, can be typed over. The two buttons on a strip copy its code and open "Edit colour".
+- **Edit colour:** a popup with the code as HEX, RGB or HSL, a colour square, hue and brightness sliders, and your saved colours.
 - **Palette from a picture:** choose a picture, or drop one on the page, to get its main colours.
 - **Save palette:** keeps the palette under its name. Saving again with the same name updates it. Click a saved palette to open it.
 - **Export:** saves the palette to your Downloads folder as a picture (`.png`) or as a list of colour codes (`.txt`).
@@ -107,10 +118,12 @@ Saved colours and palette colours are offered as pen colours in the Draw tool, a
 |---|---|---|
 | Select | V | Drag a card to move it. Drag empty space to move around the board. Double-click empty space to add a node (or to write, on a whiteboard). |
 | Node | N | Click where a new node should go. |
-| Text | T | Click and write plain text on the board. Select the text to set its size in Properties. |
-| Draw | D | Drag to draw. Right-click a line to erase it. |
+| Text | T | Click and write plain text on the board. Select the text to set its size and colour in Properties. |
+| Draw | D | Drag to draw. Right-click a line to erase it. The rainbow swatch among the pen colours chooses any colour. |
 | Erase | E | Drag over drawings or arrows to erase them. |
 | Connect | C | Drag from one card to another to join them with an arrow. |
+
+The keys above are the ones Dharana starts with; change them in Settings.
 
 The Draw tool has three pens: **Pen** draws freely, **Shape** turns a rough line, circle, oval or rectangle into a perfect one, and **Write** turns handwriting into typed text with the reader built into Windows.
 
@@ -215,6 +228,7 @@ The popup also lists your last colours. Click one to copy its code.
   - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
   - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
   - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
+  - `settings.js`, `themes.js` and `theme-first.js` are Settings and the three themes, and `picker.js` is the "Edit colour" popup.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.
 - Every card, drawing and arrow is one row in the `items` table. A node's bullets are the nodes inside it. A node that holds a file opens the editor for that kind of file.
 
