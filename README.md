@@ -2,17 +2,33 @@
 
 A planning board that stays out of the way. You write a node and fill it with bullets you tick off. A bullet can be a plain step, a text file, a spreadsheet, a drawing, a whiteboard or any file. Nodes connect with arrows, and pictures, links and videos sit on the same endless board.
 
-Dharana is a Windows desktop app. Everything is stored on your own computer.
+Dharana is a Windows desktop app, with an Android app for shared spaces. Your own nodes are stored on your own computer.
 
-## Get the app
+## Download
 
-Build the exe once (you need Python 3.10 or newer):
+| | |
+|---|---|
+| **Windows** | [Dharana.exe](https://github.com/XE-NAU/Dharana/releases/latest/download/Dharana.exe) |
+| **Android** | [Dharana.apk](https://github.com/XE-NAU/Dharana/releases/latest/download/Dharana.apk) |
+| **Chrome and Edge extension** | [Dharana-extension.zip](https://github.com/XE-NAU/Dharana/releases/latest/download/Dharana-extension.zip) |
+
+These links always give the newest version. Every version, with its notes, is on the [Releases page](https://github.com/XE-NAU/Dharana/releases).
+
+- **Windows:** the exe is one file with nothing to install. Double-click it. It is not signed, so the first time Windows may show "Windows protected your PC": choose "More info", then "Run anyway". It needs the Microsoft Edge WebView2 runtime, which Windows 10 and 11 already include.
+- **Android:** open the APK on the phone and allow installing from that source when Android asks. See [Dharana on a phone](#dharana-on-a-phone).
+- **Extension:** unzip it, then follow [Pick colours from the browser](#pick-colours-from-the-browser), choosing the unzipped folder.
+
+Your nodes are kept in `%LOCALAPPDATA%\Dharana`. Copy that folder to back up or move them. `--data C:\some\folder` uses another folder.
+
+## Build it yourself
+
+Build the exe (you need Python 3.10 or newer):
 
 ```
 build.bat
 ```
 
-This creates `dist\Dharana.exe`. Double-click it to open the app. The exe is one file and can be copied anywhere. It needs the Microsoft Edge WebView2 runtime, which Windows 10 and 11 already include.
+This creates `dist\Dharana.exe` and copies the extension to `dist\extension`.
 
 To run from source instead:
 
@@ -21,8 +37,6 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python main.py
 ```
-
-Your nodes are kept in `%LOCALAPPDATA%\Dharana`. Copy that folder to back up or move them. `--data C:\some\folder` uses another folder.
 
 ## The window
 
