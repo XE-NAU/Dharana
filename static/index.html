@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dharana</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <h1>Dharana</h1>
+    <div class="side-label">Nodes</div>
+    <ul id="roots"></ul>
+    <button id="new-root" type="button">New node</button>
+  </aside>
+
+  <main>
+    <header id="topbar">
+      <nav id="crumbs"></nav>
+      <div id="actions" hidden>
+        <button id="add-file" type="button">Add file</button>
+        <button id="add-link" type="button">Add link or video</button>
+        <span class="split"></span>
+        <button id="zoom-out" type="button" class="square" title="Zoom out">&minus;</button>
+        <button id="zoom" type="button" title="Back to 100%">100%</button>
+        <button id="zoom-in" type="button" class="square" title="Zoom in">+</button>
+        <button id="show-all" type="button" title="Bring everything on this board into view">Show all</button>
+        <input id="file-input" type="file" multiple hidden>
+        <input id="node-file" type="file" hidden>
+      </div>
+    </header>
+
+    <div id="viewport">
+      <div id="world">
+        <svg id="edge-layer">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0 0 L10 5 L0 10 z"></path>
+            </marker>
+          </defs>
+          <g id="edges"></g>
+        </svg>
+        <svg id="stroke-layer"><g id="strokes"></g></svg>
+      </div>
+
+      <div id="dock" hidden>
+        <button type="button" data-tool="select" title="Select and move (V)">
+          <svg viewBox="0 0 20 20"><path d="M5 3l10.5 6.2-4.6 1.2L9.2 15z"/></svg><span>Select</span>
+        </button>
+        <button type="button" data-tool="node" title="Add a node (N)">
+          <svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M10 8v4M8 10h4"/></svg><span>Node</span>
+        </button>
+        <button type="button" data-tool="text" title="Write text (T)">
+          <svg viewBox="0 0 20 20"><path d="M5 5h10M10 5v10M8 15h4"/></svg><span>Text</span>
+        </button>
+        <button type="button" data-tool="draw" title="Draw (D)">
+          <svg viewBox="0 0 20 20"><path d="M4 16l1-4 8.5-8.5 3 3L8 15z"/><path d="M12 5l3 3"/></svg><span>Draw</span>
+        </button>
+        <button type="button" data-tool="erase" title="Erase drawings (E)">
+          <svg viewBox="0 0 20 20"><path d="M9 16h7M4.6 12.4l6.8-6.8 3.8 3.8L9 15.6H6.8z"/></svg><span>Erase</span>
+        </button>
+        <button type="button" data-tool="connect" title="Connect two cards (C)">
+          <svg viewBox="0 0 20 20"><circle cx="5" cy="14" r="2"/><circle cx="15" cy="6" r="2"/><path d="M6.6 12.7l6.8-5.4"/></svg><span>Connect</span>
+        </button>
+      </div>
+
+      <div id="pens" hidden></div>
+      <p id="hint" hidden></p>
+      <div id="welcome" hidden>
+        <p>Create a node to start.</p>
+        <button id="first-root" type="button" class="primary">New node</button>
+      </div>
+      <p id="tip" hidden></p>
+    </div>
+  </main>
+
+  <div id="menu" hidden></div>
+  <div id="toast" hidden></div>
+
+  <dialog id="ask">
+    <form id="ask-form" method="dialog">
+      <h2 id="ask-title"></h2>
+      <p id="ask-text" hidden></p>
+      <input id="ask-input" autocomplete="off">
+      <p id="ask-error" hidden></p>
+      <div class="ask-buttons">
+        <button id="ask-cancel" type="button">Cancel</button>
+        <button id="ask-ok" type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

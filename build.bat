@@ -1,0 +1,20 @@
+@echo off
+cd /d "%~dp0"
+if not exist ".venv\Scripts\python.exe" (
+    echo Setting up Dharana for the first time...
+    python -m venv .venv || goto :failed
+    ".venv\Scripts\python.exe" -m pip install --quiet -r requirements.txt || goto :failed
+)
+rem Working files go to the temp folder: a synced folder such as OneDrive can lock them mid-build.
+set "WORK=%TEMP%\dharana-build"
+".venv\Scripts\python.exe" -m PyInstaller --noconfirm --onefile --windowed --name Dharana ^
+    --workpath "%WORK%" --specpath "%WORK%" --distpath "%~dp0dist" ^
+    --icon "%~dp0assets\dharana.ico" --add-data "%~dp0static;static" ^
+    --collect-submodules uvicorn "%~dp0main.py" || goto :failed
+echo.
+echo Built dist\Dharana.exe
+goto :eof
+
+:failed
+echo Build failed. Close Dharana if it is open, then try again.
+pause

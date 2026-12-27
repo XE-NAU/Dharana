@@ -1,0 +1,194 @@
+import io
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from contextlib import closing
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from dharana.app import create_app
+from dharana.files import Files, check_public
+from dharana.store import Invalid, NotFound, Store
+
+
+def new_id():
+    return str(uuid.uuid4())
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Store(Path(folder.name) / "test.db")
+        self.notebook = new_id()
+        self.store.create_notebook(self.notebook, "Plans")
+
+    def add(self, kind="node", parent=None, **fields):
+        item = {"id": new_id(), "notebook_id": self.notebook, "parent_id": parent, "kind": kind}
+        item.update(fields)
+        return self.store.create_item(item)
+
+    def test_steps_show_on_the_parent_and_inside_it(self):
+        trip = self.add(x=10, y=10, data={"title": "Trip"})
+        self.add(parent=trip["id"], data={"title": "Book tickets", "done": True})
+        self.add(parent=trip["id"], data={"title": "Pack"})
+
+        outside = self.store.canvas(self.notebook)
+        self.assertEqual([item["id"] for item in outside["items"]], [trip["id"]])
+        self.assertEqual(
+            [(step["title"], step["done"]) for step in outside["children"][trip["id"]]],
+            [("Book tickets", True), ("Pack", False)],
+        )
+
+        inside = self.store.canvas(self.notebook, trip["id"])
+        self.assertEqual([part["title"] for part in inside["path"]], ["Trip"])
+        self.assertEqual([item["data"]["title"] for item in inside["items"]], ["Book tickets", "Pack"])
+
+    def test_steps_without_a_position_stack_downwards(self):
+        first = self.add()
+        second = self.add()
+        self.store.update_item(second["id"], {"h": 200})
+        third = self.add()
+        self.assertEqual((first["x"], first["y"]), (60, 60))
+        self.assertGreater(second["y"], first["y"])
+        self.assertGreaterEqual(third["y"], second["y"] + 200)
+
+    def test_deleting_an_item_hides_its_arrow_until_it_is_restored(self):
+        a = self.add(x=0, y=0)
+        b = self.add(x=300, y=0)
+        self.add(kind="edge", x=0, y=0, data={"from": a["id"], "to": b["id"]})
+
+        self.store.update_item(b["id"], {"deleted": True})
+        self.assertEqual([item["kind"] for item in self.store.canvas(self.notebook)["items"]], ["node"])
+
+        self.store.update_item(b["id"], {"deleted": False})
+        kinds = [item["kind"] for item in self.store.canvas(self.notebook)["items"]]
+        self.assertEqual(sorted(kinds), ["edge", "node", "node"])
+
+    def test_data_changes_merge_and_none_removes_a_value(self):
+        node = self.add(x=0, y=0, data={"title": "Read", "link": "https://example.com"})
+        changed = self.store.update_item(node["id"], {"data": {"done": True, "link": None}})
+        self.assertEqual(changed["data"], {"title": "Read", "done": True})
+        self.assertEqual((changed["x"], changed["y"]), (0, 0))
+
+    def test_changes_arriving_together_are_both_kept(self):
+        node = self.add(x=0, y=0, data={"title": "Read"})
+        for round_number in range(25):
+            link = f"https://example.com/{round_number}"
+            ready = threading.Barrier(2)
+
+            def change(changes):
+                ready.wait()
+                self.store.update_item(node["id"], changes)
+
+            workers = [
+                threading.Thread(target=change, args=({"data": {"link": link}},)),
+                threading.Thread(target=change, args=({"h": 100 + round_number},)),
+            ]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
+
+            saved = self.store.canvas(self.notebook)["items"][0]
+            self.assertEqual((saved["data"].get("link"), saved["h"]), (link, 100 + round_number))
+
+    def test_opening_a_deleted_node_fails(self):
+        node = self.add(x=0, y=0)
+        self.store.update_item(node["id"], {"deleted": True})
+        with self.assertRaises(NotFound):
+            self.store.canvas(self.notebook, node["id"])
+
+    def test_purge_removes_old_deleted_items_and_everything_inside(self):
+        old = self.add(x=0, y=0)
+        self.add(kind="image", parent=old["id"], x=0, y=0, data={"file": "a" * 32})
+        recent = self.add(x=0, y=200)
+        kept = self.add(x=0, y=400)
+        self.add(kind="edge", x=0, y=0, data={"from": old["id"], "to": kept["id"]})
+        self.store.update_item(old["id"], {"deleted": True})
+        self.store.update_item(recent["id"], {"deleted": True})
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute("update items set updated_at = ? where id = ?", (time.time() - 7200, old["id"]))
+
+        removed = self.store.purge(3600)
+
+        self.assertEqual(removed, ["a" * 32])
+        self.store.update_item(recent["id"], {"deleted": False})
+        left = self.store.canvas(self.notebook)["items"]
+        self.assertEqual(sorted(item["id"] for item in left), sorted([recent["id"], kept["id"]]))
+        with self.assertRaises(NotFound):
+            self.store.update_item(old["id"], {"deleted": False})
+
+
+class FilesTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.files = Files(self.folder)
+
+    def test_upload_keeps_its_own_name_in_its_own_folder(self):
+        saved = self.files.save(io.BytesIO(b"hello"), "..\\Report: Final?.PDF")
+        self.assertEqual(saved["name"], "Report_ Final_.PDF")
+        self.assertEqual(saved["size"], 5)
+        path = self.files.path_of(saved["file"])
+        self.assertEqual(path, self.folder / saved["file"] / "Report_ Final_.PDF")
+        self.assertEqual(path.read_bytes(), b"hello")
+
+    def test_office_lock_file_is_not_mistaken_for_the_file(self):
+        saved = self.files.save(io.BytesIO(b"sheet"), "budget.xlsx")
+        (self.folder / saved["file"] / "~$budget.xlsx").write_bytes(b"lock")
+        self.assertEqual(self.files.path_of(saved["file"]).name, "budget.xlsx")
+
+    def test_upload_over_the_limit_is_not_kept(self):
+        with self.assertRaises(Invalid):
+            self.files.save(io.BytesIO(b"x" * 10), "big.txt", limit=5)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_only_generated_names_are_served(self):
+        (self.folder.parent / "secret.txt").write_text("no")
+        for name in ("..\\secret.txt", "../secret.txt", "secret.txt", "..", "a" * 32):
+            with self.assertRaises(NotFound):
+                self.files.path_of(name)
+
+    def test_addresses_on_this_computer_are_refused(self):
+        for address in ("http://127.0.0.1:8765/", "http://localhost/", "http://192.168.1.1/a.png", "file:///c:/a.png"):
+            with self.assertRaises(Invalid):
+                check_public(address)
+
+
+class OpenTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.opened = []
+        self.client = TestClient(create_app(folder.name, launch=self.opened.append), base_url="http://127.0.0.1")
+        self.notebook = new_id()
+        self.client.post("/api/notebooks", json={"id": self.notebook, "name": "Work"})
+
+    def test_a_file_node_opens_the_file_it_holds(self):
+        saved = self.client.post("/api/files", files={"file": ("Budget.xlsx", b"sheet")}).json()
+        node = {"id": new_id(), "notebook_id": self.notebook, "kind": "node", "data": {"title": "Budget", **saved}}
+        self.client.post("/api/items", json=node)
+
+        self.assertEqual(self.client.post("/api/open", json={"item": node["id"]}).status_code, 200)
+        self.assertEqual([path.name for path in self.opened], ["Budget.xlsx"])
+        self.assertEqual(self.opened[0].read_bytes(), b"sheet")
+
+    def test_only_web_addresses_and_real_files_are_opened(self):
+        plain = {"id": new_id(), "notebook_id": self.notebook, "kind": "node", "data": {"title": "No file"}}
+        self.client.post("/api/items", json=plain)
+        for body in ({"item": plain["id"]}, {"url": "file:///C:/Windows/System32/calc.exe"}, {"url": "calc.exe"}):
+            self.assertIn(self.client.post("/api/open", json=body).status_code, (400, 404))
+        self.assertEqual(self.opened, [])
+
+        self.client.post("/api/open", json={"url": "https://example.com/a"})
+        self.assertEqual(self.opened, ["https://example.com/a"])
+
+
+if __name__ == "__main__":
+    unittest.main()

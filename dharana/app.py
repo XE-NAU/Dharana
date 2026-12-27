@@ -1,0 +1,149 @@
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .files import Files, launch
+from .store import Invalid, NotFound, Store
+
+KEEP_DELETED = 30 * 24 * 60 * 60
+
+
+def static_folder():
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        return Path(bundled) / "static"
+    return Path(__file__).resolve().parent.parent / "static"
+
+
+class NotebookIn(BaseModel):
+    id: str
+    name: str
+
+
+class NameIn(BaseModel):
+    name: str
+
+
+class ItemIn(BaseModel):
+    id: str
+    notebook_id: str
+    parent_id: str | None = None
+    kind: str
+    x: float | None = None
+    y: float | None = None
+    w: float = 0
+    h: float = 0
+    data: dict = {}
+
+
+class ItemPatch(BaseModel):
+    x: float | None = None
+    y: float | None = None
+    w: float | None = None
+    h: float | None = None
+    data: dict | None = None
+    deleted: bool | None = None
+
+
+class UrlIn(BaseModel):
+    url: str
+
+
+class OpenIn(BaseModel):
+    item: str | None = None
+    url: str | None = None
+
+
+def create_app(data_dir, launch=launch):
+    data_dir = Path(data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    static = static_folder()
+    store = Store(data_dir / "dharana.db")
+    files = Files(data_dir / "files")
+    files.remove(store.purge(KEEP_DELETED))
+
+    app = FastAPI(title="Dharana")
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.middleware("http")
+    async def guard(request, call_next):
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD") and origin:
+            if urlsplit(origin).netloc != request.headers.get("host"):
+                return JSONResponse({"detail": "Requests from other sites are not allowed"}, status_code=403)
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.exception_handler(NotFound)
+    async def not_found(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=404)
+
+    @app.exception_handler(Invalid)
+    async def invalid(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=400)
+
+    @app.get("/")
+    def index():
+        return FileResponse(static / "index.html")
+
+    @app.get("/api/notebooks")
+    def list_notebooks():
+        return store.notebooks()
+
+    @app.post("/api/notebooks")
+    def create_notebook(body: NotebookIn):
+        return store.create_notebook(body.id, body.name)
+
+    @app.patch("/api/notebooks/{notebook_id}")
+    def rename_notebook(notebook_id: str, body: NameIn):
+        return store.rename_notebook(notebook_id, body.name)
+
+    @app.delete("/api/notebooks/{notebook_id}")
+    def delete_notebook(notebook_id: str):
+        files.remove(store.delete_notebook(notebook_id))
+        return {"ok": True}
+
+    @app.get("/api/notebooks/{notebook_id}/canvas")
+    def canvas(notebook_id: str, parent: str | None = None):
+        return store.canvas(notebook_id, parent or None)
+
+    @app.post("/api/items")
+    def create_item(body: ItemIn):
+        return store.create_item(body.model_dump())
+
+    @app.patch("/api/items/{item_id}")
+    def update_item(item_id: str, body: ItemPatch):
+        return store.update_item(item_id, body.model_dump(exclude_unset=True))
+
+    @app.post("/api/files")
+    def upload(file: UploadFile):
+        return files.save(file.file, file.filename)
+
+    @app.post("/api/fetch-image")
+    def fetch_image(body: UrlIn):
+        return files.fetch_image(body.url)
+
+    @app.post("/api/open")
+    def open_outside(body: OpenIn):
+        if body.item:
+            launch(files.path_of(store.file_of(body.item)))
+        elif body.url and urlsplit(body.url).scheme in ("http", "https"):
+            launch(body.url)
+        else:
+            raise Invalid("That cannot be opened")
+        return {"ok": True}
+
+    @app.get("/files/{stored}")
+    def get_file(stored: str):
+        return files.response(stored)
+
+    app.mount("/static", StaticFiles(directory=static), name="static")
+    return app
