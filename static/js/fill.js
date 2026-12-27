@@ -1,3 +1,33 @@
+// True when one of the four pixels beside this one has been filled.
+function touchesFilled(filled, width, index) {
+  const x = index % width;
+  const left = x > 0 && filled[index - 1];
+  const right = x < width - 1 && filled[index + 1];
+  return Boolean(left || right || filled[index - width] || filled[index + width]);
+}
+
+// The soft edge of a stroke is partly see-through. After an empty part of a layer was filled,
+// the colour is put beneath that edge too, two pixels deep. Without this the layer below
+// would show through as a thin line between the stroke and the fill.
+function fillUnderEdges(pixels, width, filled, color) {
+  for (let round = 0; round < 2; round += 1) {
+    const edge = [];
+    for (let index = 0; index < filled.length; index += 1) {
+      const alpha = pixels[index * 4 + 3];
+      if (!filled[index] && alpha > 0 && alpha < 255 && touchesFilled(filled, width, index)) edge.push(index);
+    }
+    for (const index of edge) {
+      const at = index * 4;
+      const cover = pixels[at + 3] / 255;
+      for (let part = 0; part < 3; part += 1) {
+        pixels[at + part] = Math.round(pixels[at + part] * cover + color[part] * (1 - cover));
+      }
+      pixels[at + 3] = 255;
+      filled[index] = 1;
+    }
+  }
+}
+
 // Fills the area of one colour around (x, y), like a paint bucket.
 // pixels is RGBA data, color is [r, g, b, a]. Returns false when there was nothing to fill.
 export function floodFill(pixels, width, height, x, y, color, tolerance = 28) {
@@ -39,5 +69,6 @@ export function floodFill(pixels, width, height, x, y, color, tolerance = 28) {
       below = down;
     }
   }
+  if (target[3] <= tolerance && color[3] === 255) fillUnderEdges(pixels, width, seen, color);
   return true;
 }
