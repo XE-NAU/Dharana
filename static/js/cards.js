@@ -4,6 +4,7 @@ import { asUrl, formatSize, formatTime, hostName, shortUrl, thumbUrl } from './l
 import { el } from './ui.js';
 
 const EDITORS = { '.txt': 'text', '.xlsx': 'sheet', '.png': 'paint' };
+const COLOUR = /^#[0-9a-f]{6}$/i;
 
 // What opens for a node: a board of its type, or the editor for the kind of file it holds.
 export function pageKind(data) {
@@ -14,25 +15,24 @@ export function pageKind(data) {
   return ending ? EDITORS[ending] : 'file';
 }
 
-function checkbox(checked, onChange) {
+function checkbox(checked, label, onChange) {
   const box = el('input');
   box.type = 'checkbox';
   box.checked = checked;
+  box.setAttribute('aria-label', label);
   box.addEventListener('change', () => onChange(box.checked));
   return box;
 }
 
-function row(title, badge, name, meta) {
+// The line under a card's title that says what it holds: an icon, a name and a small fact.
+function row(title, picture, name, meta) {
   const line = el('div', 'row');
   line.title = title;
-  line.append(el('span', 'badge', badge), el('span', 'name', name));
+  const mark = el('span', 'badge');
+  mark.append(icon(picture));
+  line.append(mark, el('span', 'name', name));
   if (meta) line.append(el('span', 'meta', meta));
   return line;
-}
-
-function fileBadge(name) {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot + 1, dot + 6).toUpperCase() : 'FILE';
 }
 
 function stepList(item, steps, on) {
@@ -42,7 +42,7 @@ function stepList(item, steps, on) {
     line.dataset.step = step.id;
     line.title = step.type === 'plan' ? '' : 'Double-click to open';
     line.append(
-      checkbox(step.done, (done) => on.toggleStep(item.id, step.id, done)),
+      checkbox(step.done, `Done: ${step.title}`, (done) => on.toggleStep(item.id, step.id, done)),
       el('span', 'label', step.title),
     );
     const kind = iconFor(step.type, step.name);
@@ -52,10 +52,13 @@ function stepList(item, steps, on) {
   return list;
 }
 
+// The whole row is the way to add a bullet: type a plain step into it, or point at it for the list of kinds.
+// The list opens on pointing, on a click or tap, and when the box gets the keyboard.
 function addRow(item, on) {
   const line = el('div', 'add-row');
   const add = el('input', 'add');
   add.placeholder = 'Add bullet';
+  add.setAttribute('aria-label', 'Add bullet. Type a step and press Enter, or choose a kind from the list.');
   add.addEventListener('keydown', (event) => {
     const title = add.value.trim();
     if (event.key === 'Enter' && title) {
@@ -64,16 +67,28 @@ function addRow(item, on) {
     }
     if (event.key === 'Escape') add.blur();
   });
-  const more = el('button', 'more-steps', 'Kind \u25be');
-  more.type = 'button';
-  more.title = 'Choose what the bullet is: text, whiteboard, drawing, Excel sheet, PDF or a file';
-  const choose = (event) => {
-    if (event.buttons === 0) on.moreSteps(item.id, more, add);
-  };
-  more.addEventListener('click', choose);
-  more.addEventListener('mouseenter', choose);
-  line.append(add, more);
+  const kinds = () => on.moreSteps(item.id, line, add);
+  line.addEventListener('pointerenter', (event) => {
+    if (event.pointerType === 'mouse' && event.buttons === 0) kinds();
+  });
+  line.addEventListener('click', () => {
+    add.focus();
+    kinds();
+  });
+  add.addEventListener('focus', kinds);
+  line.append(icon('plus'), add);
   return line;
+}
+
+// How many bullets are done, as a number and as a thin bar under the title.
+function progress(box, head, steps) {
+  const finished = steps.filter((step) => step.done).length;
+  head.append(el('span', 'count', `${finished}/${steps.length}`));
+  const bar = el('div', 'progress');
+  bar.title = `${finished} of ${steps.length} bullets done`;
+  bar.append(el('span'));
+  bar.firstChild.style.width = `${(finished / steps.length) * 100}%`;
+  box.append(bar);
 }
 
 function nodeCard(box, item, steps, on) {
@@ -87,26 +102,23 @@ function nodeCard(box, item, steps, on) {
   }
 
   const head = el('div', 'head');
-  const check = checkbox(Boolean(item.data.done), (done) => on.toggle(item.id, done));
+  const check = checkbox(Boolean(item.data.done), 'Mark as done', (done) => on.toggle(item.id, done));
   check.title = 'Mark as done';
   head.append(check, el('div', 'title', item.data.title));
-  if (type === 'plan' && steps.length) {
-    const finished = steps.filter((step) => step.done).length;
-    head.append(el('span', 'count', `${finished}/${steps.length}`));
-  }
   box.append(head);
+  if (type === 'plan' && steps.length) progress(box, head, steps);
   if (item.data.subtitle) box.append(el('div', 'content', item.data.subtitle));
 
   const holdsFile = type === 'file' || type === 'text';
   if (type === 'board') {
-    box.append(row('Double-click to open', 'BOARD', 'Whiteboard'));
+    box.append(row('Double-click to open', 'board', 'Whiteboard'));
   } else if (type === 'draw') {
-    box.append(row('Double-click to open', 'DRAW', 'Drawing'));
+    box.append(row('Double-click to open', 'board', 'Drawing'));
   } else if (holdsFile && item.data.file) {
     const name = item.data.name || 'File';
-    box.append(row('Double-click to open', fileBadge(name), name, formatSize(item.data.size || 0)));
+    box.append(row('Double-click to open', iconFor(pageKind(item.data), name), name, formatSize(item.data.size || 0)));
   } else if (holdsFile) {
-    const pick = row('Choose a file from this computer', 'FILE', 'Choose a file');
+    const pick = row('Choose a file from this computer', 'folder', 'Choose a file');
     pick.dataset.action = 'pick';
     box.append(pick);
   } else {
@@ -150,12 +162,17 @@ function videoCard(box, item, steps, on) {
 
 function linkCard(box, item) {
   box.title = 'Double-click to open the link';
-  box.append(el('div', 'title', item.data.title), el('div', 'meta', hostName(item.data.url)));
+  const mark = el('span', 'badge');
+  mark.append(icon('globe'));
+  const words = el('div', 'words');
+  words.append(el('div', 'title', item.data.title), el('div', 'meta', hostName(item.data.url)));
+  box.append(mark, words);
 }
 
 function textCard(box, item) {
   const body = el('div', 'body', item.data.text);
   if (item.data.size) body.style.fontSize = `${item.data.size}px`;
+  if (COLOUR.test(item.data.color || '')) body.style.color = item.data.color;
   box.append(body);
 }
 

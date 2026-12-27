@@ -2,7 +2,7 @@ import { api, fileUrl } from './api.js';
 import { change, create, handlers, here, listeners, record, refresh, remove, select, state } from './canvas.js';
 import { pageKind } from './cards.js';
 import { asUrl, formatTime, isVideo, parseTime, parseVideo, shortUrl, videoTitle, videoUrl } from './links.js';
-import { ask, el, showMenu, toast } from './ui.js';
+import { ask, el, showMenu, sideMenu, toast } from './ui.js';
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i;
 const world = document.getElementById('world');
@@ -272,12 +272,15 @@ async function addBullet(parentId, data) {
   );
   const step = { id: item.id, title: data.title, done: false, type: pageKind(data), name: data.name || '' };
   state.steps[parentId] = [...(state.steps[parentId] || []), step];
-  const typed = state.elements.get(parentId)?.querySelector('.add')?.value || '';
+  const old = state.elements.get(parentId)?.querySelector('.add');
+  const typed = old?.value || '';
+  // Only a box that was being typed in gets the keyboard back, so a pick from the list does not reopen the list.
+  const typing = Boolean(old) && document.activeElement === old;
   refresh(parentId);
   const input = state.elements.get(parentId)?.querySelector('.add');
   if (input) {
     input.value = typed;
-    input.focus();
+    if (typing) input.focus();
   }
 }
 
@@ -314,8 +317,9 @@ async function makeBullet(parentId, kind, noun, typed) {
   }
 }
 
-function moreSteps(parentId, button, input) {
-  const rect = button.getBoundingClientRect();
+// The list of kinds a bullet can be, shown beside the "Add bullet" row of a node.
+function moreSteps(parentId, row, input) {
+  if (state.tool !== 'select') return;
   const entries = NEW_BULLETS.map(([kind, label, noun]) => ({
     label,
     run: () => {
@@ -324,7 +328,7 @@ function moreSteps(parentId, button, input) {
       makeBullet(parentId, kind, noun, typed);
     },
   }));
-  showMenu(rect.left, rect.bottom + 2, entries, button);
+  sideMenu(row, entries);
 }
 
 async function renameStep(parentId, step) {
