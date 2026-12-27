@@ -280,6 +280,24 @@ input[type="checkbox"]:checked::after {
   transform: rotate(-45deg);
 }
 
+input[type="radio"] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--faint);
+  border-radius: 50%;
+  background: var(--panel);
+  cursor: pointer;
+  transition: border-color var(--quick), box-shadow var(--quick);
+}
+input[type="radio"]:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input[type="radio"]:checked { border-color: var(--accent-fill); }
+input[type="radio"]:checked::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-fill); }
+
 input[type="range"] { appearance: none; height: 20px; margin: 0; background: none; cursor: pointer; accent-color: var(--accent); }
 input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line-strong); }
 input[type="range"]::-webkit-slider-thumb {
@@ -738,18 +756,6 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 #sheet-tabs button { padding: 2px 12px; font-size: 0.93em; color: var(--soft); }
 #sheet-tabs button.on { color: var(--accent-strong); font-weight: 600; }
 
-/* Drawing page: only colours, borders and corners. Its layout belongs to paint.css. */
-#paint-body { flex: 1; min-height: 0; display: flex; }
-#paint-tools { flex: none; width: 62px; padding: 8px 6px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--line); }
-#paint-tools button { padding: 7px 0 5px; border: 1px solid transparent; border-radius: var(--radius-s); background: none; color: var(--soft); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 500; }
-#paint-tools button:hover { background: var(--hover); color: var(--ink); }
-#paint-tools button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
-#paint-tools .icon { width: 20px; height: 20px; }
-#paint-stage { flex: 1; min-width: 0; overflow: auto; padding: 24px; background: var(--stage); }
-#paint-canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; background: var(--sheet); box-shadow: var(--shadow-up); cursor: crosshair; touch-action: none; }
-#paint-colors { flex: none; width: 250px; padding: 12px; border-left: 1px solid var(--line); overflow-y: auto; }
-#paint-size { width: 130px; }
-
 /* The colour panel beside a drawing: wheel, saved colours and named palettes */
 .colors h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); }
 .colors .wheel { display: block; margin: 0 auto; border-radius: 50%; cursor: crosshair; touch-action: none; }
@@ -764,7 +770,7 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 .swatch:hover { border-color: var(--line-strong); transform: scale(1.12); box-shadow: var(--shadow-up); }
 .swatch:active { transform: scale(0.96); }
 .colors .swatch { width: 24px; height: 24px; }
-.colors .swatch.from-browser { border-radius: 50%; }
+.swatch.from-browser { border-radius: 50%; }
 .none { font-size: 0.9em; color: var(--faint); }
 .colors .palette { margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-s); }
 .colors .palette-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
@@ -788,8 +794,9 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 #studio-from-picture { width: 100%; margin-top: 16px; }
 #studio-show { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 22px 28px; gap: 16px; overflow-y: auto; }
 #studio-strips { flex: 1; min-height: 260px; display: flex; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
-.strip { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 6px; cursor: pointer; transition: flex-grow var(--quick); }
-.strip.on { flex-grow: 1.35; box-shadow: inset 0 0 0 3px currentColor; }
+.strip { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 6px; cursor: pointer; }
+/* The chosen strip is marked with a ring only. A wider strip would move the buttons away from under the pointer. */
+.strip.on { box-shadow: inset 0 0 0 3px currentColor; }
 .strip-tools { display: flex; gap: 4px; }
 .strip-tools button { width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: none; color: inherit; }
 .strip-tools button:hover { border-color: currentColor; background: none; }
@@ -834,13 +841,13 @@ dialog p { margin: 0 0 12px; color: var(--soft); }
 
 /* Pressed states for controls whose own hover rule would hide the plain button's */
 .theme-tile:active, .saved-palette:active { background: var(--raised); }
-.key-pick:active, #props .does button:active, #zoomer button:active, #crumbs a:active, .pen-modes .mode:active, #paint-tools button:active, .picker-formats button:active { background: var(--press); }
+.key-pick:active, #props .does button:active, #zoomer button:active, #crumbs a:active, .pen-modes .mode:active, .picker-formats button:active { background: var(--press); }
 .picker-formats button:hover { color: var(--ink); }
 
 /* Focus, and less movement for people who ask for it */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible, [contenteditable]:focus-visible { outline: none; }
-input[type="checkbox"]:focus-visible, input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible, input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #sheet-scroll:focus-visible, #writer-text:focus-visible { outline: none; }
 .picker-area:focus-visible { outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {

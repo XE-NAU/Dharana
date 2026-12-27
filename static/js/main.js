@@ -338,6 +338,13 @@ async function savePdf() {
   }
 }
 
+// The drawing page has its own buttons for these, so its menu entries press them.
+// An entry cannot be chosen while its button is switched off, for example Redo with nothing to redo.
+function pressEntry(label, buttonId, picture, keys) {
+  const button = document.getElementById(buttonId);
+  return { label, run: () => button.click(), icon: picture, keys, off: button.disabled };
+}
+
 // What each menu offers depends on what is open: nothing, a board, or a page with its own editor.
 function menuEntries(name) {
   const onBoard = Boolean(board) && !PAGES[board];
@@ -349,6 +356,13 @@ function menuEntries(name) {
     if (onBoard) add('Add link or video', newLink, 'link');
     if (board === 'board' || board === 'draw') add('Save page as PDF', savePdf, 'pdf');
     add('Settings', () => go(SETTINGS), 'gear');
+  } else if (name === 'edit' && board === 'paint') {
+    entries.push(pressEntry('Undo', 'paint-undo', 'undo', 'Ctrl + Z'), pressEntry('Redo', 'paint-redo', 'redo', 'Ctrl + Y'));
+    entries.push(pressEntry('Resize', 'paint-resize', 'fit'), pressEntry('Crop to selection', 'paint-crop', 'box'));
+    entries.push(pressEntry('Clear the layer', 'paint-clear', 'eraser'));
+  } else if (name === 'view' && board === 'paint') {
+    entries.push(pressEntry('Zoom in', 'paint-zoom-in', 'zoom-in', 'Ctrl + scroll'), pressEntry('Zoom out', 'paint-zoom-out', 'zoom-out'));
+    entries.push(pressEntry('Fit the picture in the window', 'paint-zoom', 'fit'));
   } else if (name === 'edit' && onBoard) {
     add('Undo', undo, 'undo', 'Ctrl + Z');
     add('Redo', redo, 'redo', 'Ctrl + Y');

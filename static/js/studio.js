@@ -339,9 +339,12 @@ watchColors((now) => {
   library = now;
   savedBox.replaceChildren();
   for (const saved of now.saved) {
-    const from = saved.source ? `, saved from the ${saved.source}` : '';
+    const from = saved.source ? `, picked from ${saved.source}` : '';
     const use = () => setColour(palette.selected, hexToHsv(saved.hex));
-    savedBox.append(swatch(saved.hex, `${saved.hex}${from}. Click to use, right-click to remove.`, use, () => change(api.deleteColor(saved.id))));
+    const button = swatch(saved.hex, `${saved.hex}${from}. Click to use, right-click to remove.`, use, () => change(api.deleteColor(saved.id)));
+    // A colour picked on a web page is round, as it is beside a drawing.
+    if (saved.source) button.classList.add('from-browser');
+    savedBox.append(button);
   }
   if (!now.saved.length) savedBox.append(el('span', 'none', 'Select a colour and press "Save this colour".'));
 
