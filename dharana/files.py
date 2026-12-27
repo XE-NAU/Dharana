@@ -1,5 +1,7 @@
+import hashlib
 import io
 import ipaddress
+import json
 import mimetypes
 import os
 import re
@@ -26,6 +28,12 @@ MAX_IMAGE = 30 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 CHUNK = 1024 * 1024
 STORED_NAME = re.compile(r"[0-9a-f]{32}")
+PNG_START = b"\x89PNG\r\n\x1a\n"
+MAX_LAYERS = 20
+MAX_LAYER_BYTES = 8 * MAX_IMAGE
+MAX_LAYER_NAME = 60
+# The layers of a drawing are kept in this file beside its PNG. The dot keeps it from being taken for the picture.
+LAYERS = ".layers.zip"
 UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 RESERVED = {"con", "prn", "aux", "nul"} | {f"{port}{n}" for port in ("com", "lpt") for n in range(1, 10)}
 
@@ -227,6 +235,34 @@ def blank_png(width=1280, height=800):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(row * height, 9)) + chunk(b"IEND", b"")
 
 
+def png_size(data):
+    """Reads the width and height out of a PNG picture."""
+    if not data.startswith(PNG_START) or data[12:16] != b"IHDR" or len(data) < 24:
+        raise Invalid("That is not a PNG picture")
+    return struct.unpack(">II", data[16:24])
+
+
+def check_layers(facts, pictures, size):
+    """Makes sure the layers of a drawing fit together before anything is written.
+
+    facts is {"active": number, "layers": [{"name", "visible", "opacity", "paper"}, ...]} with the bottom layer first.
+    pictures holds one PNG for each layer, and each must have the size of the flat picture.
+    """
+    layers = facts["layers"]
+    if not 1 <= len(layers) <= MAX_LAYERS:
+        raise Invalid(f"A drawing has between 1 and {MAX_LAYERS} layers")
+    if len(pictures) != len(layers) or not 0 <= facts["active"] < len(layers):
+        raise Invalid("The layers do not match their pictures")
+    for layer in layers:
+        if not layer["name"].strip() or len(layer["name"]) > MAX_LAYER_NAME or not 0 <= layer["opacity"] <= 1:
+            raise Invalid("A layer has a name or an opacity that cannot be used")
+    if sum(len(picture) for picture in pictures) > MAX_LAYER_BYTES:
+        raise Invalid("The layers are too large to save")
+    for picture in pictures:
+        if png_size(picture) != size:
+            raise Invalid("Every layer must be a PNG picture of the same size as the drawing")
+
+
 BLANK = {"xlsx": blank_xlsx, "pdf": blank_pdf, "txt": bytes, "png": blank_png}
 
 
@@ -305,6 +341,50 @@ class Files:
         data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
         path.write_bytes(data)
         return len(data)
+
+    def save_drawing(self, stored, picture, facts, pictures):
+        """Saves a drawing: the flat PNG that any program can open, and its layers in one file beside it.
+
+        A fingerprint of the PNG is kept with the layers, to notice later when another program changed the picture.
+        """
+        path = self.editable(stored, ".png")
+        check_layers(facts, pictures, png_size(picture))
+        path.write_bytes(picture)
+        facts = {**facts, "fingerprint": hashlib.sha256(picture).hexdigest()}
+        new = path.parent / (LAYERS + ".new")
+        with zipfile.ZipFile(new, "w") as box:
+            box.writestr("layers.json", json.dumps(facts))
+            for number, layer in enumerate(pictures):
+                box.writestr(f"{number}.png", layer)
+        os.replace(new, path.parent / LAYERS)
+
+    def layers(self, stored):
+        """The layers saved for a drawing, without their pictures, or None when there are none to use.
+
+        When the PNG is no longer the picture the layers were saved with, another program changed it.
+        The old layers are then removed, and the drawing opens as that one picture.
+        """
+        path = self.path_of(stored)
+        kept = path.parent / LAYERS
+        if not kept.exists():
+            return None
+        try:
+            with zipfile.ZipFile(kept) as box:
+                facts = json.loads(box.read("layers.json"))
+            if facts["fingerprint"] == hashlib.sha256(path.read_bytes()).hexdigest():
+                return {"active": facts["active"], "layers": facts["layers"]}
+        except (OSError, zipfile.BadZipFile, KeyError, TypeError, ValueError):
+            pass
+        kept.unlink(missing_ok=True)
+        return None
+
+    def layer_picture(self, stored, number):
+        """The PNG of one saved layer. Number 0 is the bottom layer."""
+        try:
+            with zipfile.ZipFile(self.path_of(stored).parent / LAYERS) as box:
+                return box.read(f"{number}.png")
+        except (OSError, zipfile.BadZipFile, KeyError):
+            raise NotFound("Layer not found")
 
     def fetch_image(self, url):
         try:
