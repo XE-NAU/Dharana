@@ -35,8 +35,8 @@ notice.id = 'share-notice';
 notice.hidden = true;
 document.body.append(banner, notice);
 
-// What is known about each joined space while the app is open, by its ID:
-// { space, roots, socket, mark, people, pause, timer, heard, met }.
+// What is known about each joined space while the app is open, by its ID: its top-level nodes, its connection
+// and how that is doing, how many people are in it, and when the server was last heard from.
 const live = new Map();
 // True when the server itself serves this page, and whether it wants an invite code for a new space.
 let onServer = false;
@@ -190,12 +190,20 @@ function forgetRoot(entry, id) {
 }
 
 async function loadRoots(entry) {
+  const heard = entry.heardRoots;
+  let found;
   try {
-    entry.roots = await api.spaceRoots(entry.space);
+    found = await api.spaceRoots(entry.space);
   } catch {
     // The list stays as it was. It is asked for again when the connection is back.
     return;
   }
+  // A node made or deleted by someone while the list was on its way may be missing from it, so it is asked for again.
+  if (heard !== entry.heardRoots) {
+    loadRoots(entry);
+    return;
+  }
+  entry.roots = found;
   render();
   goToFirst();
 }
@@ -261,8 +269,10 @@ function hear(entry, message) {
     entry.people = message.count;
     render();
   } else if (message.type === 'root') {
+    entry.heardRoots += 1;
     hearRoot(entry, message.root);
   } else if (message.type === 'root-gone') {
+    entry.heardRoots += 1;
     const id = rootKey(entry.space, message.id);
     if (openRoot() === id) toast('Someone else deleted the node you had open.');
     forgetRoot(entry, id);
@@ -395,7 +405,7 @@ new MutationObserver((changes) => {
 }).observe(strokeLayer, { childList: true });
 
 function watch(space) {
-  const entry = { space, roots: [], socket: null, mark: 'connecting', people: 0, pause: FIRST_PAUSE, timer: null, heard: 0, met: false };
+  const entry = { space, roots: [], socket: null, mark: 'connecting', people: 0, pause: FIRST_PAUSE, timer: null, heard: 0, met: false, heardRoots: 0 };
   live.set(space.id, entry);
   connect(entry);
   loadRoots(entry);
