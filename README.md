@@ -74,7 +74,17 @@ A sheet shows up to 500 rows and 52 columns. Formatting, charts and other formul
 
 ### Drawing
 
-A simple painting page: Brush, Eraser, Fill, Line, Box, Oval and Picker, with a size slider, Undo, Redo and Clear. Keys: B, E, G, L, R, O, I, and Ctrl + Z.
+A painting page with layers. The picture is a real `.png` that opens in any program.
+
+- **Tools:** Select (S), Brush (B), Eraser (E), Fill (G), Line (L), Box (R), Oval (O), Picker (I). The brush shows a ring of its own size; the eraser is a square box and rubs out exactly that square.
+- **Two colours:** the left mouse button draws with the primary colour, the right button with the secondary. Click one of the two swatches to choose which the colour wheel changes. X swaps them. The row of ready colours sets the primary with a left click and the secondary with a right click.
+- **Select:** drag to select an area, drag inside it to move it, arrow keys move it by one pixel (ten with Shift). Delete clears it. Ctrl + C, X and V copy, cut and paste, also to and from other programs. Ctrl + A selects everything. Escape, Enter or a click outside sets it down. Crop to selection makes the picture that size.
+- **Layers:** add, duplicate, delete, move up or down, merge down, hide, rename (double-click) and set the opacity. Tools work on the highlighted layer. The Background layer is paper: rubbing it out leaves white. Up to 20 layers.
+- **Size:** drag the handles on the right edge, bottom edge or corner, or press Resize to type a size, from 16 to 4000 pixels. Resize the canvas adds or cuts space around the picture; Stretch the picture scales it.
+- **Zoom:** the − and + buttons, Ctrl + scroll, and the percent button to fit the picture in the window.
+- **Undo and redo:** Ctrl + Z and Ctrl + Y, for everything above.
+
+The layers are kept in a file named `.layers.zip` beside the PNG. If another program changes the PNG, the layers no longer match it and the picture opens as one layer.
 
 ## Colours
 
@@ -174,6 +184,7 @@ The popup also lists your last colours. Click one to copy its code.
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
   - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
+  - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.
 - Every card, drawing and arrow is one row in the `items` table. A node's bullets are the nodes inside it. A node that holds a file opens the editor for that kind of file.
 

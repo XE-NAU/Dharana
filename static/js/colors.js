@@ -116,7 +116,7 @@ export function createColors(host, onPick) {
   function lists() {
     savedBox.replaceChildren();
     for (const saved of library.saved) {
-      const from = saved.source ? `${saved.hex}, saved from the ${saved.source}` : saved.hex;
+      const from = saved.source ? `${saved.hex}, picked from ${saved.source}` : saved.hex;
       const button = swatch(saved.hex, from, () => change(api.deleteColor(saved.id)));
       if (saved.source) button.classList.add('from-browser');
       savedBox.append(button);
