@@ -16,6 +16,10 @@ from .sheets import read_sheet, write_cells
 from .store import Invalid, NotFound, Store
 
 KEEP_DELETED = 30 * 24 * 60 * 60
+# The one address the browser extension may send to, and how much it may send and fill.
+PICKED = "/api/colors/picked"
+MAX_PICKED_BYTES = 300
+MAX_SAVED = 1000
 
 
 def static_folder():
@@ -23,6 +27,16 @@ def static_folder():
     if bundled:
         return Path(bundled) / "static"
     return Path(__file__).resolve().parent.parent / "static"
+
+
+def is_picked_color(request, origin):
+    """True for the only thing a browser extension may do: add one saved colour with a small request."""
+    if urlsplit(origin).scheme != "chrome-extension":
+        return False
+    if request.method != "POST" or request.url.path != PICKED:
+        return False
+    size = request.headers.get("content-length", "")
+    return size.isdecimal() and int(size) <= MAX_PICKED_BYTES
 
 
 class NotebookIn(BaseModel):
@@ -114,7 +128,7 @@ def create_app(data_dir, launch=launch, downloads=None):
     async def guard(request, call_next):
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD") and origin:
-            if urlsplit(origin).netloc != request.headers.get("host"):
+            if urlsplit(origin).netloc != request.headers.get("host") and not is_picked_color(request, origin):
                 return JSONResponse({"detail": "Requests from other sites are not allowed"}, status_code=403)
         response = await call_next(request)
         if request.url.path == "/" or request.url.path.startswith("/static/"):
@@ -250,6 +264,19 @@ def create_app(data_dir, launch=launch, downloads=None):
     def save_color(body: ColorIn):
         store.save_color(body.id, body.hex, body.source)
         return store.colors()
+
+    @app.get("/api/hello")
+    def hello():
+        # The browser extension asks this to tell Dharana from another program on the same port.
+        return {"app": "dharana"}
+
+    @app.post(PICKED)
+    def save_picked_color(body: ColorIn):
+        if len(store.colors()["saved"]) >= MAX_SAVED:
+            raise Invalid("There are too many saved colours. Remove some in Dharana, then pick again.")
+        store.save_color(body.id, body.hex, body.source)
+        # The answer goes to an extension, so it says nothing about what is saved.
+        return {"ok": True}
 
     @app.delete("/api/colors/{color_id}")
     def delete_color(color_id: str):
