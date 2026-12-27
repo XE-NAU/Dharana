@@ -70,6 +70,10 @@ SHARED_ROUTES = (
     "/api/notebooks", "/api/items", "/api/files", "/api/fetch-image", "/api/new-file", "/api/pdf",
     "/api/text/", "/api/sheet/", "/api/paint/", "/api/discard", "/api/preview", "/api/colors", "/api/palettes/",
 )
+# Two routes under those are left out all the same. Picking a colour with the browser extension belongs to the
+# user's own PC. Saving a drawing as one flat picture is no longer done by the app (it saves the layers with it),
+# and was the one way of writing a file whose size could not be checked against the room left.
+NOT_SHARED = (PICKED, "/api/paint/{item_id}")
 # Reading these can take long or much memory, so each space runs one at a time and the server a few.
 FETCHED = ("/api/fetch-image", "/api/preview")
 HEAVY = FETCHED + ("/api/sheet/",)
@@ -351,6 +355,9 @@ class SharedFiles(Files):
         # The first change keeps a copy of the file as it was, and that copy needs room too.
         if not (path.parent / "original").exists() and path.stat().st_size > self.space.room():
             raise Invalid(FULL)
+        # A change to a sheet can add as much as the request that carries it, so that much has to be free.
+        if ending in SHEETS and self.space.room() < OTHER_BODY:
+            raise Invalid(FULL)
         path = super().editable(stored, ending)
         self.space.recount(stored)
         if ending in SHEETS and unpacked_size(path) > MAX_SHEET:
@@ -427,7 +434,6 @@ class Space:
         self.counting = threading.Lock()
         self.app = create_app(self.folder, launch=refuse, downloads=self.folder / "downloads", shared=self)
         routes = self.app.router.routes
-        # Picking a colour with the browser extension belongs to the user's own PC, like opening a file.
         routes[:] = [route for route in routes if shared_route(getattr(route, "path", ""))]
         self.purge()
 
@@ -491,7 +497,7 @@ class Space:
 
 
 def shared_route(path):
-    return path.startswith(SHARED_ROUTES) and path != PICKED
+    return path.startswith(SHARED_ROUTES) and path not in NOT_SHARED
 
 
 def read_secret(path):

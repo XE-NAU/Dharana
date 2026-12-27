@@ -948,6 +948,21 @@ class CountedWritesTest(ServerCase):
         self.assertGreaterEqual(space.used() - before, 2.5 * len(picture))
         self.assertTrue((self.folder / "spaces" / "s-team" / "files" / stored["file"] / "original").is_dir())
         self.assertEqual(self.client.get(f"/w/team/api/paint/{item['id']}/layers/1", headers=headers).content, picture)
+        # The old way of saving a drawing, as one picture whose size nothing checks, is not part of a shared space.
+        flat = self.client.put(f"/w/team/api/paint/{item['id']}", files={"file": ("drawing.png", picture)}, headers=headers)
+        self.assertEqual(flat.status_code, 404)
+
+    def test_a_sheet_is_only_changed_when_there_is_room_for_the_change(self):
+        headers = self.member("team")
+        root = self.root("team", headers)
+        stored = self.client.post("/w/team/api/new-file", json={"kind": "xlsx", "name": "sums"}, headers=headers).json()
+        item = self.node("team", headers, root, type="file", **stored)
+        cells = {"sheet": "Sheet1", "cells": {"A1": "5"}}
+        # This space has well under a megabyte left, and a change to a sheet may bring that much.
+        refused = self.client.put(f"/w/team/api/sheet/{item['id']}", json=cells, headers=headers)
+        self.assertEqual((refused.status_code, refused.json()["detail"]), (400, FULL))
+        with mock.patch.object(self.app.state.server.settings, "max_space", 50 * 1024 * 1024):
+            self.assertEqual(self.client.put(f"/w/team/api/sheet/{item['id']}", json=cells, headers=headers).status_code, 200)
 
     def test_saved_colours_and_palettes_have_a_limit_and_need_room(self):
         headers = self.member("team")
