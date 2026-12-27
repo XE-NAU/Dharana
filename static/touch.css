@@ -11,7 +11,17 @@ html.touch { touch-action: pan-x pan-y; overscroll-behavior: none; }
 .touch .handle-resize::after { content: ""; position: absolute; inset: -11px; }
 
 /* Shown on hover for a mouse, which a finger cannot do. */
-.touch #roots .more { visibility: visible; }
+.touch #roots .more, .touch .space-roots .more { opacity: 1; }
+/* Keys that a menu names are no use without a keyboard. */
+.touch #menu kbd { display: none; }
+
+/* A tick on a card keeps its size, because cards look the same everywhere, but it can be pressed from a little way off. */
+.touch .item input[type="checkbox"] { position: relative; }
+.touch .item input[type="checkbox"]::before { content: ""; position: absolute; inset: -7px -11px; }
+
+/* The handles on the edges of a drawing, and the button that swaps its two colours. */
+.touch .paint-grip::after { inset: -14px; }
+.touch #paint-swap::after { content: ""; position: absolute; inset: -8px; }
 
 /* With the keyboard up there is little room left, so the tip and the zoom buttons step aside while typing on the board. */
 .touch #viewport:has(.editing, .add:focus) #tip,

@@ -1,0 +1,182 @@
+/* The narrow layout: a phone held upright or sideways, or a small browser window.
+   The desktop window is never smaller than 900 by 600, so nothing here reaches it.
+   Upright (at most 700 wide) the tools are a bar along the bottom. Sideways (wider, but at most 480 high)
+   they are a rail at the right. mobile.js opens and closes the drawer and the sheets. */
+
+/* Parts that only the narrow layout shows. */
+.narrow { display: none; }
+
+@media (max-width: 700px), (max-height: 480px) {
+  /* Every theme: no gaps or rounded boxes around the three parts, and controls tall enough for a finger. */
+  html[data-theme] { --pad-y: 9px; --bar: 48px; --shell-gap: 0px; --shell-radius: 0px; --shell-line: 1px solid var(--line); --shell-shadow: none; }
+
+  /* One bar on top: the drawer button, Back, Home, where you are, and one menu for File, Edit and View. */
+  #menubar { display: none; }
+  #open-drawer, #menu-all { display: inline-flex; }
+  #address { gap: 0; min-height: 48px; padding: 2px 4px; }
+  #address .tool { flex: none; width: 42px; height: 42px; }
+  #crumbs { padding: 0 4px; }
+  /* The name of the open page keeps its room; the way to it gives way first. */
+  #crumbs a, #crumbs .plain { flex: 0 20 auto; }
+  #crumbs .here, #crumbs .icon { flex: none; max-width: 100%; }
+
+  /* The node list is a drawer that slides in from the left, over a dimmed page. */
+  #sidebar { position: fixed; z-index: 30; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); border-radius: 0; transform: translateX(-100%); visibility: hidden; transition: transform 200ms ease, visibility 200ms; }
+  .drawer #sidebar { transform: none; visibility: visible; box-shadow: var(--lift); }
+  .drawer #scrim { display: block; position: fixed; z-index: 29; inset: 0; background: var(--scrim); }
+  #roots .more, #shared .more { width: 40px; height: 100%; min-height: 38px; opacity: 1; }
+  #roots .side-row, .space-roots a { padding-right: 44px; }
+
+  /* The tools are one compact bar beside the board, never over it, and look the same in every theme. */
+  #panel { position: relative; z-index: 7; display: flex; width: auto; padding: 0; overflow: visible; }
+  #panel .panel-label { display: none; }
+  html[data-theme] #dock { position: static; z-index: auto; transform: none; display: flex; gap: 2px; margin: 0; border: 0; border-radius: 0; background: var(--panel); box-shadow: none; }
+  html[data-theme] #dock button { width: auto; min-width: 0; min-height: 46px; flex-direction: column; justify-content: center; gap: 1px; padding: 4px 0 2px; border-radius: var(--radius-s); }
+  html[data-theme] #dock span { flex: none; font-size: 11px; text-align: center; }
+  html[data-theme] #dock kbd { display: none; }
+  html[data-theme] #dock .icon { width: 20px; height: 20px; }
+
+  /* The pen choices are a strip next to the tools while Draw is on. */
+  #panel #pens { order: -1; flex: none; align-items: center; gap: 8px; margin: 0; background: var(--panel); }
+  #pens .pen-label { display: none; }
+  #pens .pen-modes { flex: none; }
+  #pens .pen-modes .mode { padding: 8px 12px; }
+  #pens .pen-row { display: flex; flex: none; gap: 2px; }
+  #pens .pen-row button { flex: none; width: 36px; height: 36px; }
+
+  /* What is selected shows as a sheet that slides up from behind the tools: first one line, then its details. */
+  #details { position: absolute; z-index: -1; background: var(--panel); box-shadow: var(--lift); transform: translateY(100%); visibility: hidden; transition: transform 200ms ease, visibility 200ms; }
+  #details.has:not(.closed) { transform: none; visibility: visible; }
+  #details-head { display: flex; align-items: center; padding: 2px 4px 2px 8px; }
+  #details-open { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; padding: 10px 6px; border: 0; background: none; text-align: left; }
+  #details-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #details-open .icon { color: var(--soft); transition: transform var(--quick); }
+  #details.open #details-open .icon { transform: rotate(180deg); }
+  #details #props { display: none; }
+  #details.open #props { display: block; padding: 0 14px 12px; overflow-y: auto; }
+  #details #props .kind, #details #props .name { display: none; }
+  /* While something on the board is being typed in, the keyboard needs the room. */
+  #shell:has(#world .editing, #world .add:focus) #details { display: none; }
+
+  /* On the board: the title and the zoom buttons share the top, the tip has the bottom to itself. */
+  #board-title { left: 12px; top: 12px; max-width: calc(100% - 204px); font-size: 18px; }
+  html[data-theme] #zoomer { top: 6px; right: 6px; bottom: auto; }
+  #zoomer button { min-width: 40px; min-height: 40px; padding: 0 6px; }
+  #zoomer .tool { width: 40px; }
+  html[data-theme] #tip { left: 8px; bottom: 8px; transform: none; max-width: calc(100% - 16px); }
+  #hint { max-width: 86%; padding: 12px 16px; }
+  html[data-theme] #toast { bottom: 76px; width: max-content; max-width: calc(100vw - 24px); }
+  #share-banner { top: 56px; }
+  #share-notice { top: 104px; }
+
+  /* Menus and popups never grow past the screen. They scroll inside instead. */
+  #menu { max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+  #menu button { flex: none; }
+  #menu .label { white-space: normal; }
+  .picker { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+  .picker > * { flex: none; }
+  .picker-formats button { padding: 9px 8px; }
+  .swatch, .colors .swatch, .picker-swatches .swatch { width: 34px; height: 34px; }
+
+  /* A dialog fits the screen with the keyboard up: its text scrolls and its buttons stay in view. */
+  dialog { max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); padding: 18px 18px 0; overflow-y: auto; }
+  dialog .ask-buttons, dialog .share-buttons, dialog .paint-buttons { position: sticky; bottom: 0; margin-top: 10px; padding: 8px 0 14px; background: var(--panel); }
+  dialog input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
+  #paint-resize-box .paint-sizes { flex-wrap: wrap; }
+
+  /* A slider gets a thumb a finger can hold. */
+  input[type="range"] { height: 32px; }
+  input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -9px; }
+  .picker .picker-hue::-webkit-slider-thumb, .picker .picker-light::-webkit-slider-thumb { margin-top: -7px; }
+
+  /* The first screen, Settings and the pages that open from a bullet */
+  .page-inner { padding: 20px 16px 32px; }
+  .page-inner h2, #studio-make h2 { font-size: 22px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .tile { min-height: 132px; padding: 12px; }
+  #settings-themes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  #settings-keys { grid-template-columns: 1fr; }
+  .page-bar { flex-wrap: wrap; gap: 4px 6px; padding: 4px 8px; }
+  .page-bar select { min-width: 0; }
+  #writer-text { width: 100%; max-width: none; margin: 0; padding: 16px; border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+  #sheet-formula { min-width: 120px; font-size: 16px; }
+  #sheet-grid th, #sheet-grid td { height: 38px; }
+  #sheet-grid th { min-width: 48px; }
+  #sheet-grid td input { height: 34px; font-size: 16px; }
+  #sheet-tabs button { padding: 8px 14px; }
+  .strip-tools button { width: 38px; height: 38px; }
+  #studio-rules button { padding: 8px 13px; }
+  .colors .wheel { width: 150px; height: 150px; }
+  #studio-make, #studio-show { padding: 16px; }
+
+  /* The drawing page: the tools sit beside the picture like the tools of the board, and the colour wheel and
+     the layers are two panels that open one at a time from their buttons. */
+  #paint .page-bar { flex-wrap: nowrap; overflow-x: auto; }
+  #paint .page-bar > * { flex: none; }
+  #paint .page-bar .grow { display: none; }
+  #paint-options { gap: 4px 8px; padding: 4px 8px; }
+  #paint-options .split, #paint-options .grow, #paint-info, #paint-options label { display: none; }
+  #paint-size { flex: 1; width: auto; min-width: 70px; }
+  #paint-panels { display: flex; gap: 2px; flex: none; }
+  #paint-panels button { width: 42px; padding: 9px 0; }
+  #paint-panels button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+  #paint-zoomer { gap: 2px; }
+  #paint-zoomer button { min-height: 40px; padding: 0 6px; }
+  #paint-zoomer .square { width: 40px; }
+  #paint-swap { width: 26px; height: 26px; right: -10px; top: -6px; }
+  #paint-tools button { min-height: 46px; }
+  #paint-side { display: none; }
+  #paint[data-panel] #paint-side { display: flex; }
+  #paint[data-panel="colours"] #paint-layers, #paint[data-panel="layers"] #paint-colors { display: none; }
+  #paint-layers { flex: 1; max-height: none; border-top: 0; }
+  #paint-layer-buttons button { height: 40px; }
+  #paint-layer-list .paint-layer { padding: 6px 7px 6px 2px; }
+  #paint-layer-list .paint-eye { width: 38px; height: 34px; }
+}
+
+/* Upright */
+@media (max-width: 700px) {
+  #nav-forward { display: none; }
+  #shell { flex-direction: column; }
+  #panel { flex-direction: column; border-left: 0; border-top: 1px solid var(--line); }
+  html[data-theme] #dock { flex-direction: row; padding: 3px 6px; }
+  html[data-theme] #dock button { flex: 1 1 0; }
+  #panel #pens { flex-direction: row; padding: 5px 8px; overflow-x: auto; border-bottom: 1px solid var(--line); }
+  #details { left: 0; right: 0; bottom: 100%; border-top: 1px solid var(--line); border-radius: var(--radius-l) var(--radius-l) 0 0; }
+  #details.open #props { max-height: 46vh; }
+
+  /* The Colours page stacks its two halves and scrolls as one page. */
+  #studio { flex-direction: column; overflow-y: auto; }
+  #studio-make { flex: none; width: auto; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  #studio-show { flex: none; overflow: visible; }
+  #studio-strips { flex: none; height: 240px; }
+  #studio-library { grid-template-columns: 1fr; }
+
+  #paint-ready { grid-template-columns: repeat(10, 27px); }
+  #paint-ready button { width: 27px; height: 27px; }
+  #paint-body { flex-direction: column; }
+  #paint-tools { order: 2; flex-direction: row; width: auto; padding: 3px 4px; border-right: 0; border-top: 1px solid var(--line); overflow: auto hidden; }
+  #paint-tools button { flex: 1 0 40px; }
+  #paint[data-panel] #paint-side { order: 1; width: auto; height: 44%; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Sideways */
+@media (min-width: 701px) and (max-height: 480px) {
+  #panel { flex-direction: row; }
+  html[data-theme] #dock { flex-direction: column; width: 60px; padding: 4px; overflow-y: auto; }
+  html[data-theme] #dock button { flex: none; }
+  #panel #pens { flex-direction: column; width: 56px; padding: 6px 4px; overflow-y: auto; border-right: 1px solid var(--line); }
+  #pens .pen-modes, #pens .pen-row { flex-direction: column; }
+  #pens .pen-modes .mode { padding: 8px 2px; }
+  #details { right: 100%; bottom: 0; width: 320px; border: 1px solid var(--line); border-width: 1px 0 0 1px; border-radius: var(--radius-l) 0 0 0; }
+  #details.open #props { max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px); }
+  .picker-area { height: 110px; }
+  #paint-ready { grid-template-columns: repeat(10, 21px); }
+  #paint-ready button { width: 21px; height: 21px; }
+  #paint[data-panel] #paint-side { width: 264px; }
+}
+
+/* A phone has no keyboard for shortcuts, so Settings leaves them out there. */
+@media (hover: none) and (pointer: coarse) {
+  .settings-head, .settings-head + .note, #settings-keys { display: none; }
+}

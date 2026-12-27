@@ -14,6 +14,10 @@ const NEAR = 30;
 const EDGE = 12;
 // The tips on screen are written for a mouse. These are the same things said for fingers.
 const WORDS = [
+  // One finger moves the board without being told, and the line has to fit a narrow screen.
+  ['Drag empty space to move around \u00b7 ', ''],
+  ['Drop in pictures, files or links.', 'Add pictures, files or links from the menu.'],
+  ['Drop in pictures.', 'Add pictures from the menu.'],
   ['Double-click', 'Double-tap'],
   ['Right-click', 'Hold on'],
   ['Ctrl + scroll', 'Pinch'],
