@@ -183,7 +183,32 @@ export async function askServer(server, path, body, token) {
   throw new Error(typeof found.detail === 'string' ? found.detail : 'The server could not do that.');
 }
 
+// How much of a file is handed to the Android app in one go, in bytes.
+const PIECE = 512 * 1024;
+// The app writes one file from start to finish, so a second one waits for the first.
+let handing = Promise.resolve();
+
+function base64Of(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function handToApp(app, blob, name) {
+  app.startFile(name);
+  for (let at = 0; at < blob.size; at += PIECE) app.addToFile(await base64Of(blob.slice(at, at + PIECE)));
+  app.finishFile();
+}
+
 function saveAs(blob, name) {
+  // Inside the Android app a file made on the page cannot be saved the browser's way, so the app writes it.
+  if (window.DharanaApp) {
+    handing = handing.then(() => handToApp(window.DharanaApp, blob, name)).catch(() => {});
+    return;
+  }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = name;

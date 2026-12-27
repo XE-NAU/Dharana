@@ -12,8 +12,8 @@ android {
         applicationId = "app.dharana.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // The default server address, from gradle.properties. The app reads it as BuildConfig.DEFAULT_SERVER.
         val server = providers.gradleProperty("dharanaServer").getOrElse("").trim()
         buildConfigField("String", "DEFAULT_SERVER", "\"$server\"")

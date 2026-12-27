@@ -169,12 +169,9 @@ export function showMenu(x, y, entries, anchor) {
   placeMenu(x, y);
 }
 
-// Shows a menu beside the anchor, for a list that opens by pointing instead of clicking.
-// It goes to the right of the anchor when there is room, otherwise to its left, otherwise under or over it,
-// so it never covers the anchor. Asking again for the same anchor leaves the open menu alone.
-export function sideMenu(anchor, entries) {
-  if (!menu.hidden && menuAnchor === anchor) return;
-  fillMenu(entries, anchor);
+// Puts the open menu beside its anchor: to the right when there is room, otherwise to its left,
+// otherwise under or over it, so it never covers the anchor.
+function placeBeside(anchor) {
   const rect = anchor.getBoundingClientRect();
   const width = menu.offsetWidth;
   const right = rect.right + NEAR;
@@ -184,6 +181,22 @@ export function sideMenu(anchor, entries) {
   else if (rect.bottom + NEAR + menu.offsetHeight <= window.innerHeight - 8) placeMenu(rect.left, rect.bottom + NEAR);
   else placeMenu(rect.left, rect.top - NEAR - menu.offsetHeight);
 }
+
+// Shows a menu beside the anchor, for a list that opens by pointing instead of clicking.
+// Asking again for the same anchor leaves the open menu alone.
+export function sideMenu(anchor, entries) {
+  if (!menu.hidden && menuAnchor === anchor) return;
+  fillMenu(entries, anchor);
+  placeBeside(anchor);
+}
+
+// A phone's keyboard takes half the screen when it opens. A menu beside its anchor is then put beside it again,
+// once everything else has made room for the keyboard.
+window.visualViewport.addEventListener('resize', () => {
+  requestAnimationFrame(() => {
+    if (!menu.hidden && menuAnchor?.isConnected) placeBeside(menuAnchor);
+  });
+});
 
 function pointerNear(box) {
   const rect = box.getBoundingClientRect();
