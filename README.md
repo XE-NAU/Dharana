@@ -28,7 +28,7 @@ Your nodes are kept in `%LOCALAPPDATA%\Dharana`. Copy that folder to back up or 
 
 - **Menu bar:** File (new node, add a file or link, save a page as PDF), Edit (undo, redo, delete), View (zoom, show all) and Colors (the Colours page).
 - **Address line:** Back and Forward step through the pages you have visited, and Home goes to the top board of the node you are in. Next to them is where you are. A node's name in the address is only a label, because a node has no page of its own.
-- **Left:** your top-level nodes under Local. Shared is a placeholder until sharing is built.
+- **Left:** your top-level nodes under Local, and the shared spaces you have joined under Shared.
 - **Right:** the tools, and Properties for whatever is selected.
 
 ## Nodes and bullets
@@ -134,8 +134,36 @@ Other controls:
 
 Deleted things come back with Ctrl + Z while you stay on the same board, and are removed for good after 30 days. Deleting a top-level node cannot be undone.
 
-## Pick colours from the browser
+## Shared spaces
 
+A shared space is a set of nodes kept on a server, so several computers can work in it at once. It has an ID and a password. Anyone who has both can open it and change what is in it.
+
+In the sidebar under **Shared**, choose **Create a shared space** or **Join a shared space** and give the server address, the ID and the password. The space is then listed with its nodes, a mark that says Live or Reconnecting, and how many people are in it. Its menu has New node, Copy ID and Leave. A local node's menu has **Copy to shared space**.
+
+A shared board works like a local one. What other people do appears at once, including a line while it is being drawn. Text files and drawings are saved whole: if someone saves the file you are changing, you are asked whether to load their version or keep yours. Excel cells from both people are kept. A file in a shared space is downloaded instead of opened in another program.
+
+The same server also shows Dharana in a web browser: open its address, sign in with the ID and password, and work in the space from any computer or phone.
+
+Not there yet: changing a space's password, deleting a space, and seeing who is in it. Two people cannot type in the same text file letter by letter.
+
+### Running the server
+
+`python server_main.py` starts it. Settings are environment variables:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `PORT` | port to listen on | 8080 |
+| `DHARANA_DATA` | folder that keeps everything | `data` |
+| `DHARANA_INVITE` | code needed to create a space | none |
+| `DHARANA_MAX_UPLOAD_MB` | biggest file | 25 |
+| `DHARANA_SPACE_MB` | storage per space | 200 |
+| `DHARANA_MAX_SPACES` | number of spaces | 20 |
+| `DHARANA_PROXY` | `1` when behind a host's proxy | off |
+| `DHARANA_SECRET` | key for file links | made and kept in the data folder |
+
+The `Dockerfile` and `railway.json` host it on Railway with a volume mounted at `/data`. To back up, copy the data folder. Run one copy of the server only.
+
+## Pick colours from the browser
 Dharana comes with a small extension for Chrome and Edge. It lets you pick any colour you see on a web page and saves it in Dharana's saved colours. Firefox is not supported, because it has no eyedropper.
 
 **Install it once**
@@ -166,7 +194,6 @@ The popup also lists your last colours. Click one to copy its code.
 
 ## Not built yet
 
-- Shared nodes with an ID and password, synced live between computers
 - One pen that tidies shapes and reads handwriting by itself
 - An Export button for boards
 - Android app
@@ -181,8 +208,11 @@ The popup also lists your last colours. Click one to copy its code.
   - `ink.py` reads handwriting through the Windows ink recogniser.
   - `preview.py` reads a web page's title, cover picture and whether it is a video.
   - `app.py` has the routes.
+  - `server.py`, `accounts.py` and `hub.py` are the hosted server for shared spaces: each space is the same app over its own folder, behind a sign-in, with a WebSocket that passes changes on. `server_main.py` starts it.
+- `extension/` is the browser extension that picks colours.
 - `static/` is the screen, in plain JavaScript with no build step:
   - `canvas.js`, `input.js`, `actions.js` and `cards.js` are the board.
+  - `api.js` sends each call to the desktop app or to a shared space's server, and `share.js` is the Shared section and the live updates.
   - `text.js`, `sheet.js` and `paint.js` are the pages that open from a bullet, with their logic in `lists.js`, `formula.js` and `fill.js`.
   - The drawing page is split into `paintdoc.js` (layers and pixels), `paintselect.js`, `paintlayers.js`, `paintresize.js`, `paintcolors.js`, `painthistory.js` (undo), `paintmath.js` and `painticons.js`, with its styles in `paint.css`.
   - `studio.js` is the Colours page, with the colour rules and the picture palette in `harmony.js`. `colors.js` is the small colour panel beside a drawing.
