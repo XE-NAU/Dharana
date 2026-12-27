@@ -157,7 +157,8 @@ function place(anchor, under) {
   const right = rect.right + 10;
   const fits = right + box.offsetWidth <= window.innerWidth - 8;
   const beside = { x: fits ? right : rect.left - box.offsetWidth - 10, y: rect.top };
-  const below = { x: rect.right - box.offsetWidth, y: rect.bottom + 8 };
+  // Under the anchor it keeps to the edge of the window, so it covers as little of the board as it can.
+  const below = { x: window.innerWidth, y: rect.bottom + 8 };
   const room = below.y + box.offsetHeight <= window.innerHeight - 8;
   const wanted = under && room ? below : beside;
   const spot = onScreen(wanted.x, wanted.y, box.offsetWidth, box.offsetHeight);
