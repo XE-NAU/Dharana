@@ -470,7 +470,8 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: h
 #viewport {
   position: relative;
   flex: 1;
-  overflow: hidden;
+  /* clip, not hidden: the board must never scroll by itself, for example when a card off the screen gets the keyboard. */
+  overflow: clip;
   touch-action: none;
   background-color: var(--paper);
   background-image: radial-gradient(circle, var(--paper-dot) 1px, transparent 1px);
