@@ -1,6 +1,6 @@
 import {
-  addSpace, api, askServer, clientId, config, events, isLocalNetwork, remember, removeSpace, rootKey, serverAddress, spaces,
-  splitRoot, splitRoute,
+  addSpace, api, askServer, clientId, config, events, fileUrl, isLocalNetwork, remember, removeSpace, rootKey, serverAddress,
+  spaces, splitRoot, splitRoute,
 } from './api.js';
 import { endDraft, isPage, listeners, putItem, putStep, showDraft, state, takeItem, takeStep } from './canvas.js';
 import { pageKind } from './cards.js';
@@ -42,6 +42,8 @@ document.body.append(banner, notice);
 const live = new Map();
 // True when the server itself serves this page, and whether it wants an invite code for a new space.
 let onServer = false;
+// True inside the Android app, where a file is saved to Downloads instead of opened in a program.
+let onDevice = false;
 let wantsInvite = true;
 let canCreate = true;
 let signIn = null;
@@ -73,7 +75,7 @@ function showStatus() {
     const button = document.getElementById(id);
     if (!button) continue;
     button.dataset.local ??= button.textContent;
-    button.textContent = entry || onServer ? 'Download' : button.dataset.local;
+    button.textContent = entry || onServer || onDevice ? 'Download' : button.dataset.local;
   }
 }
 
@@ -746,7 +748,7 @@ async function copyBoard(from, to, space, ids) {
 
 async function copyFile(data, space) {
   try {
-    const response = await fetch(`/files/${data.file}`);
+    const response = await fetch(fileUrl(data));
     if (!response.ok) return null;
     return await api.upload(new File([await response.blob()], data.name || 'file'), space);
   } catch {
@@ -810,6 +812,11 @@ api.wifi().then((found) => {
 
 config.then((found) => {
   onServer = found.mode === 'server';
+  onDevice = found.mode === 'device';
+  if (onDevice) {
+    document.body.classList.add('device');
+    showStatus();
+  }
   if (!onServer) return;
   wantsInvite = Boolean(found.invite);
   canCreate = found.create !== false;

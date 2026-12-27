@@ -1,5 +1,5 @@
 import { addFiles, addLink, setOpenNode } from './actions.js';
-import { api, spaces, splitRoot, splitRoute } from './api.js';
+import { api, keptOnPhone, spaces, splitRoot, splitRoute } from './api.js';
 import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
 import { loadColors } from './colors.js';
 import './colorsync.js';
@@ -378,7 +378,7 @@ function menuEntries(name) {
     add('New node', newRoot, 'plus');
     if (onBoard) add('Add file', () => fileInput.click(), 'upload');
     if (onBoard) add('Add link or video', newLink, 'link');
-    if (board === 'board' || board === 'draw') add('Save page as PDF', savePdf, 'pdf');
+    if ((board === 'board' || board === 'draw') && !keptOnPhone()) add('Save page as PDF', savePdf, 'pdf');
     add('Settings', () => go(SETTINGS), 'gear');
   } else if (name === 'edit' && board === 'paint') {
     entries.push(pressEntry('Undo', 'paint-undo', 'undo', 'Ctrl + Z'), pressEntry('Redo', 'paint-redo', 'redo', 'Ctrl + Y'));

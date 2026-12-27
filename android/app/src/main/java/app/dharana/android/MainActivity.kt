@@ -6,34 +6,25 @@ import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
-import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.View
-import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
-import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.EditText
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -47,53 +38,29 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isVisible
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.OutputStream
 
 /**
- * The whole app: one screen that shows the Dharana page of a server in a WebView
- * (Android's built-in browser view). There is no second copy of Dharana in here;
- * everything the user sees and does, signing in included, is the server's own page.
+ * The whole app: one screen that shows Dharana in a WebView (Android's built-in browser view).
+ * The pages are inside the app (the repository's "static" folder, copied in when the app is built),
+ * so it opens without a connection. Local nodes are kept by the page itself in the phone's storage
+ * (static/js/device.js), and shared spaces are reached on their server, as in the desktop app.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
-    private lateinit var loading: View
-    private lateinit var loadingText: TextView
-    private lateinit var setup: View
-    private lateinit var problem: View
-    private lateinit var addressField: EditText
-    private lateinit var addressError: TextView
 
-    // Small settings kept on the phone: the server address and the colour of the page's top bar.
+    // Small settings kept on the phone. Only the colour of the page's top bar is stored.
     private val saved by lazy { getSharedPreferences("dharana", MODE_PRIVATE) }
 
-    // The server the page comes from, such as "https://dharana.example.com". Empty until one is chosen.
-    @Volatile
-    private var server = ""
-
-    // True once a page failed to load, so the "finished loading" call that follows does not show it.
-    private var failed = false
-
-    // True after the server was changed: the pages of the old server are dropped from Back.
-    private var forgetHistory = false
-
-    // When the page was asked for. A server that is asleep needs a while, so until PATIENCE has passed
-    // a failed load is tried again quietly instead of being shown as a problem.
-    private var askedAt = 0L
-    private val later = Handler(Looper.getMainLooper())
-
-    // The colour of the page's top bar, which the phone's own bars take on while the page shows.
-    private var pageColour = Color.WHITE
+    // The page's <input type="file"> waiting for the files the user picks.
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     // The file the page is handing over piece by piece, and where it is being written.
     private var savingTo: OutputStream? = null
     private var savingUri: Uri? = null
     private var savingName = ""
-
-    // The page's <input type="file"> waiting for the files the user picks.
-    private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     // Opens Android's file picker and hands what was picked to the page.
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -119,31 +86,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
         setContentView(R.layout.activity_main)
         web = findViewById(R.id.web)
-        loading = findViewById(R.id.loading)
-        loadingText = findViewById(R.id.loading_text)
-        setup = findViewById(R.id.setup)
-        problem = findViewById(R.id.problem)
-        addressField = findViewById(R.id.address)
-        addressError = findViewById(R.id.address_error)
-
         keepClearOfBarsAndKeyboard(findViewById(R.id.root))
         setUpPage()
-        findViewById<View>(R.id.open).setOnClickListener { useTypedAddress() }
-        addressField.setOnEditorActionListener { _, _, _ -> useTypedAddress(); true }
-        findViewById<View>(R.id.try_again).setOnClickListener { tryAgain() }
-        findViewById<View>(R.id.change_server).setOnClickListener { showSetup() }
         onBackPressedDispatcher.addCallback(this) { goBack() }
-
-        pageColour = colourOf(saved.getString("bars", null) ?: "") ?: Color.WHITE
-        server = saved.getString("server", null) ?: BuildConfig.DEFAULT_SERVER
-        if (server.isEmpty()) {
-            showSetup()
-        } else if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            openServer()
-        } else {
-            // Android closed the app in the background and is bringing it back: the page it was on loads again.
-            startWaiting()
-        }
+        paintBars(colourOf(saved.getString("bars", null) ?: "") ?: Color.WHITE)
+        // After Android closed the app in the background, the page it was on comes back. Otherwise the first page.
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(HOME)
     }
 
     // Android draws an app behind the status bar, the navigation bar and the keyboard.
@@ -163,7 +111,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun setUpPage() {
         val settings = web.settings
-        // Dharana's page is written in JavaScript and keeps zoom, pens and settings in local storage.
+        // Dharana's page is written in JavaScript and keeps nodes, zoom, pens and settings in the phone's storage.
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         // The board has its own zoom, so the page as a whole must not zoom.
@@ -171,7 +119,11 @@ class MainActivity : ComponentActivity() {
         settings.builtInZoomControls = false
         // The page never reads this phone's files by path; picked files come through the file picker.
         settings.allowFileAccess = false
-        // Lets the server tell the app apart from a web browser.
+        // The page has an https address, and a PC sharing over Wi-Fi is reached by plain http, which a browser
+        // would refuse to mix. It is let through here, and PageEvents then stops every plain http address
+        // that is not on a private network.
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        // Lets a server tell the app apart from a web browser.
         settings.userAgentString += " DharanaAndroid/${BuildConfig.VERSION_NAME}"
         web.addJavascriptInterface(FromPage(), "DharanaApp")
         web.webViewClient = PageEvents()
@@ -181,55 +133,39 @@ class MainActivity : ComponentActivity() {
 
     /** What happens as pages load. Android calls these functions; the app never calls them itself. */
     private inner class PageEvents : WebViewClient() {
-        // Before a link is followed. Only the chosen server is shown inside the app;
+        // Before a link is followed. Only the app's own pages are shown inside the app;
         // every other address goes to the phone's web browser (or mail app, and so on).
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (!request.isForMainFrame || sameServer(server, request.url.toString())) return false
+            if (!request.isForMainFrame || isOwnPage(request.url.toString())) return false
             openOutside(request.url)
             return true
         }
 
-        // Before anything is fetched. Plain http is let through for the chosen server only.
+        // Before anything is fetched. The app's own address is answered from inside the app.
+        // Of everything else, plain http is let through for a private address only.
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            val plain = request.url.scheme.equals("http", ignoreCase = true)
-            if (!plain || sameServer(server, request.url.toString())) return null
-            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            val url = request.url
+            if (isOwnPage(url.toString())) return ownFile(url.path)
+            return if (mayFetch(url.scheme, url.host)) null else nothing(403, "Not allowed")
         }
+    }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            failed = false
+    // One of the app's own files (a page, a style sheet, a script), read out of the app.
+    private fun ownFile(path: String?): WebResourceResponse {
+        val name = assetFor(path) ?: return nothing(404, "Not found")
+        val type = contentTypeOf(name)
+        return try {
+            val text = type.startsWith("text/") || type == "application/json"
+            // Never kept by the WebView: after an update of the app the new pages must show at once.
+            val headers = mapOf("Cache-Control" to "no-store")
+            WebResourceResponse(type, if (text) "utf-8" else null, 200, "OK", headers, assets.open(name))
+        } catch (error: Exception) {
+            nothing(404, "Not found")
         }
+    }
 
-        override fun onPageFinished(view: WebView, url: String) {
-            if (forgetHistory) view.clearHistory()
-            forgetHistory = false
-            // Only a page that was being waited for is brought to the front, never over another screen.
-            if (failed || !loading.isVisible) return
-            later.removeCallbacksAndMessages(null)
-            show(web)
-        }
-
-        // No connection, or nothing answers at that address. A name that cannot be found (which is also what
-        // a phone that is offline reports) or an address that makes no sense is a failure at once. Anything else
-        // may be a server that is just starting: it refuses the connection, drops it or takes too long.
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (!request.isForMainFrame) return
-            val hopeless = error.errorCode in listOf(ERROR_HOST_LOOKUP, ERROR_BAD_URL, ERROR_UNSUPPORTED_SCHEME, ERROR_FAILED_SSL_HANDSHAKE)
-            loadFailed(getString(R.string.problem_no_connection), !hopeless)
-        }
-
-        // The server answered, but with an error. 502, 503 and 504 are what a host sends while the server wakes up.
-        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (!request.isForMainFrame) return
-            val starting = response.statusCode in listOf(502, 503, 504)
-            loadFailed(getString(R.string.problem_server_error, response.statusCode), starting)
-        }
-
-        // The https certificate cannot be trusted: never go on.
-        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            handler.cancel()
-            if (sameServer(server, error.url)) showProblem(getString(R.string.problem_certificate))
-        }
+    private fun nothing(status: Int, reason: String): WebResourceResponse {
+        return WebResourceResponse("text/plain", "utf-8", status, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
     /** Called by Android when the page's <input type="file"> is pressed. */
@@ -261,9 +197,8 @@ class MainActivity : ComponentActivity() {
         fun setBarColour(colour: String) {
             val parsed = colourOf(colour) ?: return
             runOnUiThread {
-                pageColour = parsed
                 saved.edit { putString("bars", colour) }
-                if (web.isVisible) paintBars(pageColour)
+                paintBars(parsed)
             }
         }
 
@@ -292,111 +227,25 @@ class MainActivity : ComponentActivity() {
         bars.isAppearanceLightNavigationBars = light
     }
 
-    // Shows one of the four layers of the screen and hides the others.
-    private fun show(layer: View) {
-        for (each in listOf(web, loading, setup, problem)) each.isVisible = each === layer
-        // The app's own screens are white. Only the page has a theme.
-        paintBars(if (layer === web) pageColour else Color.WHITE)
-    }
-
-    // Shows the waiting screen. After a few seconds it says that the server may be starting,
-    // and when nothing has come for a long time it gives up.
-    private fun startWaiting() {
-        askedAt = SystemClock.elapsedRealtime()
-        later.removeCallbacksAndMessages(null)
-        loadingText.text = ""
-        show(loading)
-        later.postDelayed({ loadingText.setText(R.string.starting) }, SAY_STARTING_AFTER)
-        later.postDelayed({
-            showProblem(getString(R.string.problem_no_connection))
-            web.stopLoading()
-        }, GIVE_UP_AFTER)
-    }
-
-    private fun openServer() {
-        startWaiting()
-        web.loadUrl(server)
-    }
-
-    private fun tryAgain() {
-        startWaiting()
-        web.reload()
-    }
-
-    // A load that failed. While the server may still be starting it is tried again every few seconds.
-    private fun loadFailed(text: String, starting: Boolean) {
-        failed = true
-        val waited = SystemClock.elapsedRealtime() - askedAt
-        if (!starting || !loading.isVisible || waited > PATIENCE) {
-            showProblem(text)
-            return
-        }
-        loadingText.setText(R.string.starting)
-        later.postDelayed({ if (loading.isVisible) web.reload() }, TRY_EVERY)
-    }
-
-    private fun showProblem(text: String) {
-        failed = true
-        later.removeCallbacksAndMessages(null)
-        findViewById<TextView>(R.id.problem_text).text = text
-        findViewById<TextView>(R.id.problem_address).text = server
-        show(problem)
-    }
-
-    private fun showSetup() {
-        later.removeCallbacksAndMessages(null)
-        addressField.setText(server)
-        addressError.isVisible = false
-        show(setup)
-    }
-
-    private fun useTypedAddress() {
-        val checked = checkAddress(addressField.text.toString())
-        if (checked.problem != null) {
-            addressError.setText(
-                when (checked.problem) {
-                    Problem.EMPTY -> R.string.address_empty
-                    Problem.NOT_AN_ADDRESS -> R.string.address_wrong
-                    Problem.NEEDS_HTTPS -> R.string.address_needs_https
-                }
-            )
-            addressError.isVisible = true
-            return
-        }
-        server = checked.address
-        saved.edit { putString("server", server) }
-        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(addressField.windowToken, 0)
-        forgetHistory = true
-        openServer()
-    }
-
-    // The Back button or gesture: back inside Dharana first, and only then out of the app.
+    // The Back button or gesture. The page gets it first: it closes a menu, a dialog, the drawer or a sheet
+    // that is open (static/js/mobile.js). Otherwise it goes back a page, and at the first page it asks.
     private fun goBack() {
-        when {
-            // The address screen: back to where "Change server" was pressed, or out of the app on first start.
-            setup.isVisible && server.isEmpty() -> finish()
-            setup.isVisible -> show(if (failed) problem else web)
-            // The page gets Back first: it closes a menu, a dialog, the drawer or a sheet that is open (mobile.js).
-            web.isVisible -> web.evaluateJavascript("window.dharanaBack ? window.dharanaBack() : false") { used ->
-                if (used != "true") goBackAPage()
+        web.evaluateJavascript("window.dharanaBack ? window.dharanaBack() : false") { used ->
+            when {
+                used == "true" -> Unit
+                web.canGoBack() -> web.goBack()
+                else -> askBeforeLeaving()
             }
-            else -> finish()
         }
     }
 
-    private fun goBackAPage() {
-        if (web.canGoBack()) web.goBack() else askBeforeLeaving()
-    }
-
-    // At the first page, Back asks before closing. This is also where the page is loaded again
-    // and where the server can be changed.
+    // At the first page, Back asks before closing. This is also where the page can be loaded again.
     private fun askBeforeLeaving() {
-        val choices = arrayOf(getString(R.string.reload), getString(R.string.change_server))
         AlertDialog.Builder(this)
-            .setTitle(R.string.leave_question)
-            .setItems(choices) { _, which -> if (which == 0) tryAgain() else showSetup() }
+            .setMessage(R.string.leave_question)
             .setPositiveButton(R.string.leave_close) { _, _ -> finish() }
             .setNegativeButton(R.string.leave_stay, null)
+            .setNeutralButton(R.string.reload) { _, _ -> web.reload() }
             .show()
     }
 
@@ -421,7 +270,6 @@ class MainActivity : ComponentActivity() {
         request.setTitle(name)
         request.setMimeType(type)
         request.addRequestHeader("User-Agent", agent)
-        // The server knows who is signed in by the page's cookies, so the download must carry them too.
         CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
         request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         // Before Android 10 the shared Downloads folder needs a permission, so the app's own folder is used there.
@@ -505,25 +353,5 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web.saveState(outState)
-    }
-
-    // Writes the sign-in cookies to storage now, so they survive if the app is closed while in the background.
-    override fun onPause() {
-        super.onPause()
-        CookieManager.getInstance().flush()
-    }
-
-    override fun onDestroy() {
-        later.removeCallbacksAndMessages(null)
-        super.onDestroy()
-    }
-
-    private companion object {
-        // Times in milliseconds: when the waiting screen says the server is starting, how often a failed load
-        // is tried again, how long that goes on, and when a load that never answers is given up.
-        const val SAY_STARTING_AFTER = 4_000L
-        const val TRY_EVERY = 3_000L
-        const val PATIENCE = 45_000L
-        const val GIVE_UP_AFTER = 75_000L
     }
 }

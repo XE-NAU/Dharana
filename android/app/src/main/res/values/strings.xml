@@ -2,31 +2,15 @@
 <resources>
     <string name="app_name">Dharana</string>
 
-    <string name="setup_text">Type the address you open Dharana with in a web browser. The app remembers it.</string>
-    <string name="address_hint">dharana.example.com</string>
-    <string name="open">Open</string>
-    <string name="address_empty">Type the address first.</string>
-    <string name="address_wrong">That does not look like a web address. Check it and try again.</string>
-    <string name="address_needs_https">Use an address that starts with https://. Plain http only works for a computer on your own network.</string>
-
-    <string name="starting">Starting the server. This can take a little while.</string>
-
-    <string name="problem_title">Cannot reach Dharana</string>
-    <string name="problem_no_connection">Check that this phone is online and that the server is running, then try again.</string>
-    <string name="problem_server_error">The server answered with an error (%1$d). Try again in a moment, or check the address.</string>
-    <string name="problem_certificate">The security certificate of the server is not trusted, so the page was not opened. Check the address.</string>
-    <string name="try_again">Try again</string>
-    <string name="change_server">Change server</string>
-
     <string name="leave_question">Close Dharana?</string>
     <string name="leave_close">Close</string>
     <string name="leave_stay">Stay</string>
-    <string name="reload">Reload the page</string>
+    <string name="reload">Reload</string>
 
     <string name="download_started">Downloading %1$s</string>
     <string name="download_saved">Saved %1$s in Downloads</string>
     <string name="download_failed">%1$s could not be saved. Check that the phone has room for it and try again.</string>
-    <string name="download_not_possible">This file cannot be saved from the app. Open Dharana in a web browser to download it.</string>
+    <string name="download_not_possible">This file cannot be saved from the app.</string>
     <string name="no_app_for_link">No app on this phone can open that link.</string>
     <string name="no_file_picker">No app on this phone can choose a file.</string>
 </resources>

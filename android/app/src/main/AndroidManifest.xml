@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The app shows a page from a server, so it needs the network. It asks for nothing else. -->
+    <!-- Shared spaces are kept on a server, so the app needs the network. It asks for nothing else. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!--
         allowBackup is off so the sign-in kept by the page is not copied to a cloud backup.
         usesCleartextTraffic lets plain http work at all; MainActivity then allows it only
-        for the server the user typed, and only when that is on the local network.
+        for an address on a private network, which is how a PC shares its spaces over Wi-Fi.
     -->
     <application
         android:allowBackup="false"

@@ -1,4 +1,4 @@
-import { api, fileUrl, isShared } from './api.js';
+import { api, fileUrl, isDownloaded, keptOnPhone } from './api.js';
 import { change, create, handlers, here, listeners, record, refresh, remove, select, state } from './canvas.js';
 import { pageKind } from './cards.js';
 import { asUrl, formatTime, isVideo, parseTime, parseVideo, shortUrl, videoTitle, videoUrl } from './links.js';
@@ -186,7 +186,9 @@ export function edit(id) {
 export function openItem(item, program) {
   if (item.kind === 'text') return;
   const page = item.kind === 'node' ? pageKind(item.data) : item.kind;
-  if (page === 'file' || page === 'image' || program) api.openFile(item.id, program).catch(report);
+  // An Excel sheet kept on a phone has no page to open in there, so it is handed over like any other file.
+  const plain = page === 'file' || page === 'image' || (page === 'sheet' && keptOnPhone(item.id));
+  if (plain || program) api.openFile(item.id, program).catch(report);
   else if (item.kind === 'node') openNode(item.id);
   else if (item.kind === 'video' && item.data.video) api.openUrl(videoUrl(item.data)).catch(report);
   else api.openUrl(item.data.url).catch(report);
@@ -320,7 +322,9 @@ async function makeBullet(parentId, kind, noun, typed) {
 // The list of kinds a bullet can be, shown beside the "Add bullet" row of a node.
 function moreSteps(parentId, row, input) {
   if (state.tool !== 'select') return;
-  const entries = NEW_BULLETS.map(([kind, label, noun]) => ({
+  // An Excel sheet and a PDF are made by the desktop app, so a node kept on a phone does not offer them.
+  const kinds = NEW_BULLETS.filter(([kind]) => !keptOnPhone(parentId) || !['xlsx', 'pdf'].includes(kind));
+  const entries = kinds.map(([kind, label, noun]) => ({
     label,
     run: () => {
       const typed = input.value.trim();
@@ -340,7 +344,7 @@ export function openStep(parentId, stepId, program) {
   const step = findStep(parentId, stepId);
   if (!step) return;
   if (step.type === 'plan') renameStep(parentId, step);
-  else if (step.type === 'file' || program) api.openFile(step.id, program).catch(report);
+  else if (step.type === 'file' || program || (step.type === 'sheet' && keptOnPhone(step.id))) api.openFile(step.id, program).catch(report);
   else openNode(step.id);
 }
 
@@ -363,8 +367,8 @@ export function stepMenu(parentId, stepId) {
   if (!step) return [];
   const entries = [];
   const inApp = ['text', 'sheet', 'paint', 'pdf'].includes(step.type);
-  // A file in a shared space cannot be opened in a program on this PC, so it is downloaded instead.
-  const shared = isShared(step.id);
+  // A file in a shared space cannot be opened in a program on this PC, so it is downloaded instead. So is any file on a phone.
+  const shared = isDownloaded(step.id);
   const outside = shared ? 'Download' : 'Open file';
   if (step.type !== 'plan') entries.push({ label: step.type === 'file' ? outside : 'Open', run: () => openStep(parentId, stepId) });
   if (inApp) entries.push({ label: shared ? 'Download' : 'Open in another program', run: () => openStep(parentId, stepId, 'default') });
@@ -382,7 +386,7 @@ export function itemMenu(item) {
   const page = type ? pageKind(item.data) : null;
   const holdsFile = type === 'file' || type === 'text';
   const inApp = ['text', 'sheet', 'paint', 'pdf'].includes(page);
-  const shared = isShared(item.id);
+  const shared = isDownloaded(item.id);
 
   if (type === 'board' || type === 'draw' || (inApp && item.data.file)) add('Open', () => openItem(item));
   if (page === 'file' && item.data.file) add(shared ? 'Download' : 'Open file', () => openItem(item));
