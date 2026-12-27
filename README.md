@@ -230,6 +230,7 @@ Build it with `android\build.bat`; the APK is `android\app\build\outputs\apk\deb
 To install it, copy the APK to the phone, open it, and allow installing from that source when Android asks. It is a test build signed with a debug key, not a Play Store release.
 
 ## Not built yet
+
 - One pen that tidies shapes and reads handwriting by itself
 - An Export button for boards
 
