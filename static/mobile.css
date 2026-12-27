@@ -155,6 +155,7 @@
   #paint-ready { grid-template-columns: repeat(10, 27px); }
   #paint-ready button { width: 27px; height: 27px; }
   #paint-body { flex-direction: column; }
+  #paint-middle { min-height: 0; }
   #paint-tools { order: 2; flex-direction: row; width: auto; padding: 3px 4px; border-right: 0; border-top: 1px solid var(--line); overflow: auto hidden; }
   #paint-tools button { flex: 1 0 40px; }
   #paint[data-panel] #paint-side { order: 1; width: auto; height: 44%; border-left: 0; border-top: 1px solid var(--line); }
@@ -169,10 +170,12 @@
   #pens .pen-modes, #pens .pen-row { flex-direction: column; }
   #pens .pen-modes .mode { padding: 8px 2px; }
   #details { right: 100%; bottom: 0; width: 320px; border: 1px solid var(--line); border-width: 1px 0 0 1px; border-radius: var(--radius-l) 0 0 0; }
-  #details.open #props { max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px); }
+  #details.open #props { max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px); }
   .picker-area { height: 110px; }
   #paint-ready { grid-template-columns: repeat(10, 21px); }
   #paint-ready button { width: 21px; height: 21px; }
+  /* All eight drawing tools show at once in two columns, where one column would have to scroll. */
+  #paint-tools { display: grid; grid-template-columns: 1fr 1fr; align-content: start; width: 108px; }
   #paint[data-panel] #paint-side { width: 264px; }
 }
 

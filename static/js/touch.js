@@ -1,7 +1,8 @@
-// Fingers on the board. Two fingers move and zoom it, a double tap is a double-click
+// Fingers on the board and on a drawing. Two fingers move and zoom it, a double tap is a double-click
 // and a long press is a right-click. Nothing here changes anything for a mouse or a pen.
 import { applyView, isPage, markAt, remove, state, toWorld, zoomAt } from './canvas.js';
 import { cancelDrag } from './input.js';
+import { cancelStroke, moveView } from './paint.js';
 
 // How long a finger rests before it counts as a long press, in milliseconds.
 const HOLD_MS = 550;
@@ -27,11 +28,13 @@ const WORDS = [
 const page = document.documentElement;
 const viewport = document.getElementById('viewport');
 const world = document.getElementById('world');
+const stage = document.getElementById('paint-stage');
 const notes = [document.getElementById('tip'), document.getElementById('hint')];
 
-// The fingers on the screen now: pointer id -> where it is, where it started, and whether it is on the board.
+// The fingers on the screen now: pointer id -> where it is, where it started, and the area it is in:
+// 'board', 'paint' (the picture on the drawing page) or null for anywhere else.
 const fingers = new Map();
-// Where the fingers were at the last move, while two of them are moving the board.
+// Where the fingers were at the last move, while two of them are moving the board or the picture.
 let pinch = null;
 let holdTimer = null;
 let lastTap = null;
@@ -43,7 +46,14 @@ let held = false;
 const usingTouch = () => page.classList.contains('touch');
 const boardOpen = () => Boolean(state.rootId) && !isPage();
 const isField = (target) => target.isContentEditable || Boolean(target.closest('input, textarea, select'));
-const onBoard = () => [...fingers.values()].filter((finger) => finger.board);
+const fingersIn = (area) => [...fingers.values()].filter((finger) => finger.area === area);
+
+// Two fingers move and zoom the board, and the picture on the drawing page.
+function areaOf(under) {
+  if (boardOpen() && viewport.contains(under)) return 'board';
+  if (state.board === 'paint' && stage.contains(under)) return 'paint';
+  return null;
+}
 
 function reword() {
   for (const note of notes) {
@@ -60,13 +70,20 @@ function setTouch(on) {
   if (on) reword();
 }
 
-// The middle of the fingers on the board, and how far apart the first two are.
-function measure() {
-  const all = onBoard();
+// The middle of the fingers in an area, and how far apart the first two are.
+function measure(area) {
+  const all = fingersIn(area);
   const x = all.reduce((sum, finger) => sum + finger.x, 0) / all.length;
   const y = all.reduce((sum, finger) => sum + finger.y, 0) / all.length;
   const spread = all.length > 1 ? Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y) : 0;
-  return { x, y, spread };
+  return { area, x, y, spread };
+}
+
+function moveBoard(dx, dy, ratio, at) {
+  state.view.x += dx;
+  state.view.y += dy;
+  if (ratio === 1) applyView();
+  else zoomAt(state.view.z * ratio, at);
 }
 
 function mouseEvent(name, x, y, more) {
@@ -112,18 +129,19 @@ function down(event) {
   held = false;
   const { clientX: x, clientY: y } = event;
   const under = document.elementFromPoint(x, y) || event.target;
-  const board = boardOpen() && viewport.contains(under);
-  fingers.set(event.pointerId, { x, y, startX: x, startY: y, board });
+  const area = areaOf(under);
+  fingers.set(event.pointerId, { x, y, startX: x, startY: y, area });
   if (fingers.size === 1) {
     holdTimer = setTimeout(longPress, HOLD_MS, under, x, y);
-    if (board && under !== event.target) pressUnder(event, under);
+    if (area === 'board' && under !== event.target) pressUnder(event, under);
     return;
   }
-  if (!board || onBoard().length < 2) return;
-  // A second finger on the board: the two now move and zoom it, and the first finger's drag is dropped.
+  if (!area || fingersIn(area).length < 2) return;
+  // A second finger in the same area: the two now move and zoom it, and what the first finger began is dropped.
   event.stopPropagation();
-  if (!pinch) cancelDrag();
-  pinch = measure();
+  if (!pinch && area === 'board') cancelDrag();
+  if (!pinch && area === 'paint') cancelStroke();
+  pinch = measure(area);
 }
 
 function move(event) {
@@ -134,13 +152,12 @@ function move(event) {
   finger.x = event.clientX;
   finger.y = event.clientY;
   if (Math.hypot(finger.x - finger.startX, finger.y - finger.startY) > SLOP) clearTimeout(holdTimer);
-  if (!pinch || !finger.board) return;
+  if (!pinch || finger.area !== pinch.area) return;
   event.stopPropagation();
-  const now = measure();
-  state.view.x += now.x - pinch.x;
-  state.view.y += now.y - pinch.y;
-  if (pinch.spread && now.spread) zoomAt((state.view.z * now.spread) / pinch.spread, { clientX: now.x, clientY: now.y });
-  else applyView();
+  const now = measure(pinch.area);
+  const ratio = pinch.spread && now.spread ? now.spread / pinch.spread : 1;
+  const move = pinch.area === 'board' ? moveBoard : moveView;
+  move(now.x - pinch.x, now.y - pinch.y, ratio, { clientX: now.x, clientY: now.y });
   pinch = now;
 }
 
@@ -150,10 +167,10 @@ function up(event) {
   fingers.delete(event.pointerId);
   clearTimeout(holdTimer);
   lifted = { x: finger.x, y: finger.y };
-  if (!pinch || !finger.board) return;
+  if (!pinch || finger.area !== pinch.area) return;
   event.stopPropagation();
-  // A finger that stays down keeps moving the board.
-  pinch = onBoard().length ? measure() : null;
+  // A finger that stays down keeps moving the board or the picture.
+  pinch = fingersIn(pinch.area).length ? measure(pinch.area) : null;
 }
 
 function tapped(event) {

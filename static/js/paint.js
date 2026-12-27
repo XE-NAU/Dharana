@@ -45,7 +45,7 @@ import {
   watchSelection,
 } from './paintselect.js';
 import { keyFor, toolFor, watchKeys } from './shortcuts.js';
-import { el, toast } from './ui.js';
+import { el, showMenu, toast } from './ui.js';
 
 const TOOLS = [
   ['select', 'Select'],
@@ -65,6 +65,9 @@ const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], Arrow
 const SMALLEST_RING = 4;
 // Space kept free around the picture when it is fitted into the window.
 const MARGIN = 64;
+// How far two fingers can zoom out and in.
+const SMALLEST_ZOOM = 0.05;
+const LARGEST_ZOOM = 8;
 
 const section = document.getElementById('paint');
 const stage = document.getElementById('paint-stage');
@@ -86,6 +89,11 @@ let tool = 'brush';
 let size = 6;
 // What the pressed pointer is doing: { tool, colour, from, last, before }.
 let stroke = null;
+// True when the last press on the picture was a finger.
+let finger = false;
+// Where a finger pressed with Fill or Picker. It acts when it is lifted, so that a long press can use
+// the secondary colour and a second finger can move the picture instead.
+let pressed = null;
 // Where the pointer is over the desk, in window pixels, or null when it is elsewhere.
 let pointer = null;
 // While this is true the picture is kept as large as fits in the window.
@@ -149,6 +157,22 @@ function zoomBy(direction) {
   if (!art) return;
   fit = false;
   zoomTo(nextZoom(doc.scale, direction));
+}
+
+// Two fingers move the picture by (dx, dy) screen pixels and make it ratio times larger around the point at,
+// so the part of the picture under the fingers stays under them.
+export function moveView(dx, dy, ratio, at) {
+  if (!art) return;
+  if (ratio !== 1) {
+    const under = spot(at);
+    fit = false;
+    zoomTo(Math.min(LARGEST_ZOOM, Math.max(SMALLEST_ZOOM, doc.scale * ratio)));
+    const now = spot(at);
+    stage.scrollLeft += (under.x - now.x) * doc.scale;
+    stage.scrollTop += (under.y - now.y) * doc.scale;
+  }
+  stage.scrollLeft -= dx;
+  stage.scrollTop -= dy;
 }
 
 // Brings everything around the picture up to date after it changed.
@@ -295,19 +319,23 @@ function sketch(at) {
   shape(sketchCtx, stroke.tool, stroke.from, at, stroke.colour);
 }
 
+// Fill and Picker work at one spot. button is 0 for the primary colour and 2 for the secondary.
+function dab(at, button) {
+  if (tool === 'picker') pick(at, button);
+  else if (canDraw()) fill(at, colourFor(button));
+}
+
 desk.addEventListener('pointerdown', (event) => {
   if (!art || stroke || event.target.closest('.paint-grip')) return;
   if (event.button !== 0 && event.button !== 2) return;
   const at = spot(event);
-  if (tool === 'picker') {
-    pick(at, event.button);
+  finger = event.pointerType === 'touch';
+  if (tool === 'picker' || tool === 'fill') {
+    if (finger) pressed = at;
+    else dab(at, event.button);
     return;
   }
   if (!canDraw()) return;
-  if (tool === 'fill') {
-    fill(at, colourFor(event.button));
-    return;
-  }
   if (tool === 'select' && event.button !== 0) return;
   desk.setPointerCapture(event.pointerId);
   const layer = activeLayer();
@@ -366,13 +394,61 @@ function finish() {
   }
   remember(patchSince(layer, done.before));
 }
-desk.addEventListener('pointerup', finish);
-desk.addEventListener('pointercancel', finish);
+
+// Drops what the pressed pointer has drawn so far. Touch calls this when a second finger lands to move the picture.
+export function cancelStroke() {
+  pressed = null;
+  if (!stroke) return;
+  const dropped = stroke;
+  stroke = null;
+  if (dropped.tool === 'select') {
+    releaseSelect();
+    return;
+  }
+  const layer = activeLayer();
+  sketchCtx.clearRect(0, 0, doc.width, doc.height);
+  layer.ctx.clearRect(0, 0, doc.width, doc.height);
+  layer.ctx.drawImage(dropped.before, 0, 0);
+}
+
+// What a long press offers with the Select tool, where a keyboard would use Ctrl + X, C and V and Delete.
+function areaMenu() {
+  const entries = [];
+  if (selection()) {
+    entries.push({ label: 'Cut', run: cut }, { label: 'Copy', run: copySelected });
+    entries.push({ label: 'Delete', run: removeSelected, danger: true });
+  }
+  if (copiedPicture()) entries.push({ label: 'Paste', run: () => paste(copiedPicture()) });
+  entries.push({ label: 'Select all', run: selectEverything });
+  return entries;
+}
+
+desk.addEventListener('pointerup', () => {
+  if (pressed) dab(pressed, 0);
+  pressed = null;
+  finish();
+});
+desk.addEventListener('pointercancel', () => {
+  pressed = null;
+  finish();
+});
 desk.addEventListener('pointerleave', () => {
   pointer = null;
   showCursor();
 });
-desk.addEventListener('contextmenu', (event) => event.preventDefault());
+// A mouse has already used its right button by now. A long press with a finger arrives here as a right-click
+// (touch.js makes it): Fill and Picker then use the secondary colour, and Select opens its menu.
+desk.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  if (!finger || !art) return;
+  if (pressed) {
+    dab(pressed, 2);
+    pressed = null;
+  } else if (tool === 'select') {
+    finish();
+    showMenu(event.clientX, event.clientY, areaMenu());
+  }
+});
 
 sizeSlider.addEventListener('input', () => {
   size = Number(sizeSlider.value);
