@@ -18,6 +18,7 @@
     <header id="topbar">
       <nav id="crumbs"></nav>
       <div id="actions" hidden>
+        <button id="save-pdf" type="button" title="Save this page as a PDF file" hidden>Save as PDF</button>
         <button id="add-file" type="button">Add file</button>
         <button id="add-link" type="button">Add link or video</button>
         <span class="split"></span>
@@ -72,6 +73,14 @@
       </div>
       <p id="tip" hidden></p>
     </div>
+
+    <section id="writer" hidden>
+      <div id="writer-bar">
+        <span id="writer-state"></span>
+        <button id="writer-notepad" type="button">Open in Notepad</button>
+      </div>
+      <textarea id="writer-text" spellcheck="false" placeholder="Write here"></textarea>
+    </section>
   </main>
 
   <div id="menu" hidden></div>

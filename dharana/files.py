@@ -1,3 +1,4 @@
+import io
 import ipaddress
 import mimetypes
 import os
@@ -10,6 +11,7 @@ import urllib.error
 import urllib.request
 import uuid
 import webbrowser
+import zipfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -19,6 +21,7 @@ from .store import Invalid, NotFound
 
 MAX_UPLOAD = 500 * 1024 * 1024
 MAX_IMAGE = 30 * 1024 * 1024
+MAX_TEXT = 2 * 1024 * 1024
 CHUNK = 1024 * 1024
 STORED_NAME = re.compile(r"[0-9a-f]{32}")
 UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -88,15 +91,130 @@ class PublicRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def launch(target):
+def open_public(url):
+    check_public(url)
+    opener = urllib.request.build_opener(PublicRedirects)
+    agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+    request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept-Language": "en"})
+    return opener.open(request, timeout=15)
+
+
+def launch(target, program=None):
     if isinstance(target, str):
         webbrowser.open(target)
     elif os.name != "nt":
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target)])
+    elif program == "notepad":
+        subprocess.Popen(["notepad.exe", str(target)])
     elif target.suffix.lower() in RUNNABLE:
         subprocess.Popen(["explorer", f"/select,{target}"])
     else:
-        os.startfile(target)
+        try:
+            os.startfile(target)
+        except OSError:
+            # No program is set for this kind of file, so Windows asks which one to use.
+            os.startfile(target, "openas")
+
+
+XLSX_PARTS = {
+    "[Content_Types].xml": (
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        "</Types>"
+    ),
+    "_rels/.rels": (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Target="xl/workbook.xml" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>'
+        "</Relationships>"
+    ),
+    "xl/workbook.xml": (
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    ),
+    "xl/_rels/workbook.xml.rels": (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Target="worksheets/sheet1.xml" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
+        "</Relationships>"
+    ),
+    "xl/worksheets/sheet1.xml": (
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>'
+    ),
+}
+
+
+def blank_xlsx():
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as book:
+        for name, xml in XLSX_PARTS.items():
+            book.writestr(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + xml)
+    return out.getvalue()
+
+
+def build_pdf(objects):
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    table = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, table)
+    return bytes(out)
+
+
+def blank_pdf():
+    return build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> >>",
+    ])
+
+
+def jpeg_size(data):
+    """Reads the width and height out of a JPEG picture."""
+    if data[:2] != b"\xff\xd8":
+        raise Invalid("That is not a JPEG picture")
+    at = 2
+    while at + 9 < len(data) and data[at] == 0xFF:
+        marker = data[at + 1]
+        length = int.from_bytes(data[at + 2:at + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+        at += 2 + length
+    raise Invalid("That is not a JPEG picture")
+
+
+def picture_pdf(jpeg, scale):
+    """Makes a one-page PDF showing a JPEG. scale is picture pixels per screen pixel."""
+    width, height = jpeg_size(jpeg)
+    page_w = width / scale * 0.75
+    page_h = height / scale * 0.75
+    draw = b"q %.2f 0 0 %.2f 0 0 cm /Im0 Do Q" % (page_w, page_h)
+    picture = (
+        b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB"
+        b" /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n" % (width, height, len(jpeg))
+    )
+    return build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Contents 5 0 R"
+        b" /Resources << /XObject << /Im0 4 0 R >> >> >>" % (page_w, page_h),
+        picture + jpeg + b"\nendstream",
+        b"<< /Length %d >>\nstream\n" % len(draw) + draw + b"\nendstream",
+    ])
+
+
+BLANK = {"xlsx": blank_xlsx, "pdf": blank_pdf, "txt": bytes}
 
 
 class Files:
@@ -121,12 +239,35 @@ class Files:
             raise Invalid(f"That file is larger than {limit // (1024 * 1024)} MB")
         return {"file": stored, "name": name, "size": size}
 
-    def fetch_image(self, url):
-        check_public(url)
-        opener = urllib.request.build_opener(PublicRedirects)
-        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 Dharana"})
+    def create(self, kind, name):
+        if kind not in BLANK:
+            raise Invalid("That kind of file cannot be created")
+        name = safe_name(name)
+        if not name.lower().endswith(f".{kind}"):
+            name = f"{name}.{kind}"
+        return self.save(io.BytesIO(BLANK[kind]()), name)
+
+    def read_text(self, stored):
+        path = self.path_of(stored)
+        if path.suffix.lower() != ".txt" or path.stat().st_size > MAX_TEXT:
+            raise Invalid("That file cannot be edited here")
+        data = path.read_bytes()
         try:
-            with opener.open(request, timeout=15) as response:
+            return data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return data.decode("cp1252", errors="replace")
+
+    def write_text(self, stored, text):
+        path = self.path_of(stored)
+        if path.suffix.lower() != ".txt" or len(text) > MAX_TEXT:
+            raise Invalid("That file cannot be edited here")
+        data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+        path.write_bytes(data)
+        return len(data)
+
+    def fetch_image(self, url):
+        try:
+            with open_public(url) as response:
                 extension = IMAGE_TYPES.get(response.headers.get_content_type())
                 if extension is None:
                     raise Invalid("That address is not an image")

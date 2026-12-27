@@ -1,14 +1,17 @@
+import io
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, UploadFile
+from fastapi import FastAPI, Form, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .files import Files, launch
+from .files import MAX_IMAGE, Files, launch, picture_pdf, safe_name
+from .ink import read_handwriting
+from .preview import preview
 from .store import Invalid, NotFound, Store
 
 KEEP_DELETED = 30 * 24 * 60 * 60
@@ -58,6 +61,20 @@ class UrlIn(BaseModel):
 class OpenIn(BaseModel):
     item: str | None = None
     url: str | None = None
+    program: str | None = None
+
+
+class NewFileIn(BaseModel):
+    kind: str
+    name: str
+
+
+class TextIn(BaseModel):
+    text: str
+
+
+class StrokesIn(BaseModel):
+    strokes: list[list[float]]
 
 
 def create_app(data_dir, launch=launch):
@@ -134,12 +151,47 @@ def create_app(data_dir, launch=launch):
     @app.post("/api/open")
     def open_outside(body: OpenIn):
         if body.item:
-            launch(files.path_of(store.file_of(body.item)))
+            path = files.path_of(store.file_of(body.item))
+            if body.program == "notepad" and path.suffix.lower() == ".txt":
+                launch(path, "notepad")
+            else:
+                launch(path)
         elif body.url and urlsplit(body.url).scheme in ("http", "https"):
             launch(body.url)
         else:
             raise Invalid("That cannot be opened")
         return {"ok": True}
+
+    @app.post("/api/new-file")
+    def new_file(body: NewFileIn):
+        return files.create(body.kind, body.name)
+
+    @app.post("/api/pdf")
+    def make_pdf(file: UploadFile, name: str = Form(), scale: float = Form(1)):
+        jpeg = file.file.read(MAX_IMAGE + 1)
+        if len(jpeg) > MAX_IMAGE or not 0.1 <= scale <= 8:
+            raise Invalid("That page is too large to save as a PDF")
+        return files.save(io.BytesIO(picture_pdf(jpeg, scale)), f"{safe_name(name)}.pdf")
+
+    @app.get("/api/text/{item_id}")
+    def read_text(item_id: str):
+        return {"text": files.read_text(store.file_of(item_id))}
+
+    @app.put("/api/text/{item_id}")
+    def write_text(item_id: str, body: TextIn):
+        size = files.write_text(store.file_of(item_id), body.text)
+        store.update_item(item_id, {"data": {"size": size}})
+        return {"size": size}
+
+    @app.post("/api/recognize")
+    def recognize(body: StrokesIn):
+        if len(body.strokes) > 400 or any(len(stroke) > 20000 for stroke in body.strokes):
+            raise Invalid("That is too much handwriting to read at once")
+        return {"text": read_handwriting(body.strokes)}
+
+    @app.get("/api/preview")
+    def page_preview(url: str):
+        return preview(url)
 
     @app.get("/files/{stored}")
     def get_file(stored: str):

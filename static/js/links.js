@@ -61,6 +61,24 @@ export function parseVideo(address) {
   return { id, start: start || 0 };
 }
 
+const VIDEO_SITE = /(^|\.)(vimeo\.com|dailymotion\.com|dai\.ly|twitch\.tv|tiktok\.com|fb\.watch|bilibili\.com|streamable\.com|loom\.com|rumble\.com)$/;
+const VIDEO_FILE = /\.(mp4|webm|mov|mkv|m4v|m3u8)$/i;
+
+// True when an address is clearly a video: a known video site or a video file.
+export function isVideo(address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return false;
+  }
+  const host = url.hostname;
+  if (parseVideo(address) || VIDEO_SITE.test(host) || VIDEO_FILE.test(url.pathname)) return true;
+  if (/(^|\.)facebook\.com$/.test(host)) return /\/(watch|reel|videos)(\/|$)/.test(url.pathname);
+  if (/(^|\.)instagram\.com$/.test(host)) return /\/(reel|reels|tv)\//.test(url.pathname);
+  return false;
+}
+
 export function videoUrl(data) {
   const start = data.start ? `&t=${data.start}s` : '';
   return `https://www.youtube.com/watch?v=${data.video}${start}`;

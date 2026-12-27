@@ -129,8 +129,15 @@ export function strokePath(points) {
   return `${path} L ${points[points.length - 2]} ${points[points.length - 1]}`;
 }
 
+export function pathOf(data) {
+  if (!data.straight) return strokePath(data.points);
+  let path = `M ${data.points[0]} ${data.points[1]}`;
+  for (let i = 2; i < data.points.length; i += 2) path += ` L ${data.points[i]} ${data.points[i + 1]}`;
+  return path;
+}
+
 function strokeElement(item) {
-  const attributes = { class: 'vis stroke', 'data-id': item.id, d: strokePath(item.data.points) };
+  const attributes = { class: 'vis stroke', 'data-id': item.id, d: pathOf(item.data) };
   return svg('path', { ...attributes, stroke: item.data.color, 'stroke-width': item.data.width });
 }
 

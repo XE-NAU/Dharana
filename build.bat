@@ -10,7 +10,7 @@ set "WORK=%TEMP%\dharana-build"
 ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --onefile --windowed --name Dharana ^
     --workpath "%WORK%" --specpath "%WORK%" --distpath "%~dp0dist" ^
     --icon "%~dp0assets\dharana.ico" --add-data "%~dp0static;static" ^
-    --collect-submodules uvicorn "%~dp0main.py" || goto :failed
+    --collect-submodules uvicorn --collect-all winrt "%~dp0main.py" || goto :failed
 echo.
 echo Built dist\Dharana.exe
 goto :eof

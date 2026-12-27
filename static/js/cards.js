@@ -5,6 +5,7 @@ import { el } from './ui.js';
 export const TYPES = [
   ['plan', 'Steps'],
   ['board', 'Whiteboard'],
+  ['draw', 'Drawing'],
   ['file', 'File'],
 ];
 
@@ -16,9 +17,8 @@ function checkbox(checked, onChange) {
   return box;
 }
 
-function row(action, title, badge, name, meta) {
+function row(title, badge, name, meta) {
   const line = el('div', 'row');
-  line.dataset.action = action;
   line.title = title;
   line.append(el('span', 'badge', badge), el('span', 'name', name));
   if (meta) line.append(el('span', 'meta', meta));
@@ -30,18 +30,46 @@ function fileBadge(name) {
   return dot > 0 ? name.slice(dot + 1, dot + 6).toUpperCase() : 'FILE';
 }
 
+function stepBadge(step) {
+  if (step.type === 'board') return 'BOARD';
+  if (step.type === 'draw') return 'DRAW';
+  if (step.type === 'file' || step.type === 'text') return fileBadge(step.name || '');
+  return '';
+}
+
 function stepList(item, steps, on) {
   const list = el('ul', 'bullets');
   for (const step of steps) {
     const line = el('li', step.done ? 'bullet done' : 'bullet');
     line.dataset.step = step.id;
-    line.append(
-      checkbox(step.done, (done) => on.toggleStep(item.id, step.id, done)),
-      el('span', '', step.title),
-    );
+    line.title = step.type === 'plan' ? '' : 'Double-click to open';
+    line.append(checkbox(step.done, (done) => on.toggleStep(item.id, step.id, done)));
+    const badge = stepBadge(step);
+    if (badge) line.append(el('span', 'badge small', badge));
+    line.append(el('span', 'label', step.title));
     list.append(line);
   }
   return list;
+}
+
+function addRow(item, on) {
+  const line = el('div', 'add-row');
+  const add = el('input', 'add');
+  add.placeholder = 'Add a step';
+  add.addEventListener('keydown', (event) => {
+    const title = add.value.trim();
+    if (event.key === 'Enter' && title) {
+      add.value = '';
+      on.addStep(item.id, title);
+    }
+    if (event.key === 'Escape') add.blur();
+  });
+  const more = el('button', 'more-steps', '+');
+  more.type = 'button';
+  more.title = 'Add a file, drawing or whiteboard';
+  more.addEventListener('click', () => on.moreSteps(item.id, more, add));
+  line.append(add, more);
+  return line;
 }
 
 function nodeCard(box, item, steps, on) {
@@ -57,36 +85,31 @@ function nodeCard(box, item, steps, on) {
     const finished = steps.filter((step) => step.done).length;
     head.append(el('span', 'count', `${finished}/${steps.length}`));
   }
-  if (type !== 'file') {
+  if (type === 'plan') {
     const open = el('button', 'open', '\u203a');
     open.type = 'button';
-    open.title = 'Open';
+    open.title = 'Open as a board';
     open.addEventListener('click', () => on.open(item.id));
     head.append(open);
   }
   box.append(head);
   if (item.data.subtitle) box.append(el('div', 'content', item.data.subtitle));
 
+  const holdsFile = type === 'file' || type === 'text';
   if (type === 'board') {
-    box.append(row('open', 'Open the whiteboard', 'BOARD', 'Whiteboard'));
-  } else if (type === 'file' && item.data.file) {
+    box.append(row('Double-click to open', 'BOARD', 'Whiteboard'));
+  } else if (type === 'draw') {
+    box.append(row('Double-click to open', 'DRAW', 'Drawing'));
+  } else if (holdsFile && item.data.file) {
     const name = item.data.name || 'File';
-    box.append(row('open', 'Open the file', fileBadge(name), name, formatSize(item.data.size || 0)));
-  } else if (type === 'file') {
-    box.append(row('pick', 'Choose a file from this computer', 'FILE', 'Choose a file'));
+    box.append(row('Double-click to open', fileBadge(name), name, formatSize(item.data.size || 0)));
+  } else if (holdsFile) {
+    const pick = row('Choose a file from this computer', 'FILE', 'Choose a file');
+    pick.dataset.action = 'pick';
+    box.append(pick);
   } else {
     if (steps.length) box.append(stepList(item, steps, on));
-    const add = el('input', 'add');
-    add.placeholder = 'Add a step';
-    add.addEventListener('keydown', (event) => {
-      const title = add.value.trim();
-      if (event.key === 'Enter' && title) {
-        add.value = '';
-        on.addStep(item.id, title);
-      }
-      if (event.key === 'Escape') add.blur();
-    });
-    box.append(add);
+    box.append(addRow(item, on));
   }
 }
 
@@ -101,30 +124,37 @@ function imageCard(box, item) {
 
 function videoCard(box, item, steps, on) {
   const thumb = el('div', 'thumb');
-  thumb.dataset.action = 'open';
-  thumb.title = 'Open the video';
-  const image = el('img');
-  image.src = thumbUrl(item.data);
-  image.alt = '';
-  image.draggable = false;
-  thumb.append(image);
-
+  thumb.title = 'Double-click to open the video';
+  const cover = item.data.video ? thumbUrl(item.data) : item.data.file && fileUrl(item.data);
+  if (cover) {
+    const image = el('img');
+    image.src = cover;
+    image.alt = '';
+    image.draggable = false;
+    thumb.append(image);
+  }
+  box.append(thumb, el('div', 'title', item.data.title));
+  if (!item.data.video) {
+    box.append(el('div', 'meta', hostName(item.data.url)));
+    return;
+  }
   const label = item.data.start ? `Starts at ${formatTime(item.data.start)}` : 'Plays from the start';
   const time = el('button', 'time', label);
   time.type = 'button';
   time.title = 'Change where the video starts';
   time.addEventListener('click', () => on.setStart(item.id));
-  box.append(thumb, el('div', 'title', item.data.title), time);
+  box.append(time);
 }
 
 function linkCard(box, item) {
-  const title = el('div', 'title', item.data.title);
-  title.dataset.action = 'open';
-  box.append(title, el('div', 'meta', hostName(item.data.url)));
+  box.title = 'Double-click to open the link';
+  box.append(el('div', 'title', item.data.title), el('div', 'meta', hostName(item.data.url)));
 }
 
 function textCard(box, item) {
-  box.append(el('div', 'body', item.data.text));
+  const body = el('div', 'body', item.data.text);
+  if (item.data.size) body.style.fontSize = `${item.data.size}px`;
+  box.append(body);
 }
 
 const cards = { node: nodeCard, image: imageCard, video: videoCard, link: linkCard, text: textCard };
@@ -135,6 +165,7 @@ export function fillCard(box, item, steps, on) {
   box.style.left = `${item.x}px`;
   box.style.top = `${item.y}px`;
   box.style.width = '';
+  box.title = '';
   box.replaceChildren();
   cards[item.kind](box, item, steps, on);
 

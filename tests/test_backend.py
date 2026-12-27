@@ -5,13 +5,17 @@ import threading
 import time
 import unittest
 import uuid
+import zipfile
 from contextlib import closing
 from pathlib import Path
+from xml.etree import ElementTree
 
 from fastapi.testclient import TestClient
 
 from dharana.app import create_app
-from dharana.files import Files, check_public
+from dharana.files import Files, blank_pdf, check_public, picture_pdf
+from dharana.ink import lines_of
+from dharana.preview import read_head
 from dharana.store import Invalid, NotFound, Store
 
 
@@ -188,6 +192,78 @@ class OpenTest(unittest.TestCase):
 
         self.client.post("/api/open", json={"url": "https://example.com/a"})
         self.assertEqual(self.opened, ["https://example.com/a"])
+    def test_a_new_excel_sheet_is_a_real_workbook(self):
+        saved = self.client.post("/api/new-file", json={"kind": "xlsx", "name": "Budget"}).json()
+        self.assertEqual(saved["name"], "Budget.xlsx")
+        raw = self.client.get(f"/files/{saved['file']}").content
+        with zipfile.ZipFile(io.BytesIO(raw)) as book:
+            self.assertIsNone(book.testzip())
+            for part in ("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/worksheets/sheet1.xml"):
+                ElementTree.fromstring(book.read(part))
+        self.assertEqual(self.client.post("/api/new-file", json={"kind": "exe", "name": "x"}).status_code, 400)
+
+    def test_a_text_file_is_read_and_written_in_place(self):
+        saved = self.client.post("/api/new-file", json={"kind": "txt", "name": "Ideas.txt"}).json()
+        node = {"id": new_id(), "notebook_id": self.notebook, "kind": "node", "data": {"title": "Ideas", **saved}}
+        self.client.post("/api/items", json=node)
+
+        self.assertEqual(self.client.get(f"/api/text/{node['id']}").json(), {"text": ""})
+        self.client.put(f"/api/text/{node['id']}", json={"text": "first\nsecond \u0915"})
+        self.assertEqual(self.client.get(f"/api/text/{node['id']}").json()["text"], "first\r\nsecond \u0915")
+        self.client.post("/api/open", json={"item": node["id"]})
+        self.assertEqual(self.opened[0].read_bytes(), "first\r\nsecond \u0915".encode())
+
+        sheet = self.client.post("/api/new-file", json={"kind": "xlsx", "name": "Sheet"}).json()
+        other = {"id": new_id(), "notebook_id": self.notebook, "kind": "node", "data": {"title": "Sheet", **sheet}}
+        self.client.post("/api/items", json=other)
+        self.assertEqual(self.client.put(f"/api/text/{other['id']}", json={"text": "x"}).status_code, 400)
+
+
+def check_pdf(test, data):
+    """Checks that every entry in the PDF's table points at the object it names."""
+    test.assertTrue(data.startswith(b"%PDF-1.4"))
+    test.assertTrue(data.rstrip().endswith(b"%%EOF"))
+    table = int(data.rsplit(b"startxref", 1)[1].split()[0])
+    test.assertTrue(data[table:].startswith(b"xref"))
+    rows = data[table:].split(b"\n")[3:]
+    count = int(data[table:].split(b"\n")[1].split()[1]) - 1
+    for number in range(1, count + 1):
+        offset = int(rows[number - 1].split()[0])
+        test.assertTrue(data[offset:].startswith(b"%d 0 obj" % number))
+    return count
+
+
+class MadeFilesTest(unittest.TestCase):
+    def test_blank_pdf_is_well_formed(self):
+        self.assertEqual(check_pdf(self, blank_pdf()), 3)
+
+    def test_page_picture_becomes_a_pdf_of_the_same_shape(self):
+        header = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + bytes(9)
+        frame = b"\xff\xc0\x00\x11\x08" + (300).to_bytes(2, "big") + (800).to_bytes(2, "big") + bytes(10)
+        jpeg = header + frame + b"picture data \xff\xd9"
+        pdf = picture_pdf(jpeg, 2)
+        self.assertEqual(check_pdf(self, pdf), 5)
+        self.assertIn(b"/MediaBox [0 0 300.00 112.50]", pdf)
+        self.assertIn(b"/Width 800 /Height 300", pdf)
+        self.assertIn(jpeg, pdf)
+        with self.assertRaises(Invalid):
+            picture_pdf(b"not a picture", 2)
+
+    def test_handwritten_words_are_put_back_into_lines(self):
+        words = [("LET", 9, 109, 62), ("there", 150, 115, 50), ("HI", 9, 9, 62), ("be", 320, 104, 60)]
+        self.assertEqual(lines_of(words), "HI\nLET there be")
+
+    def test_a_page_says_whether_it_is_a_video(self):
+        page = """<html><head><title>Fallback</title>
+            <meta property="og:title" content="Lake  walk">
+            <meta property="og:type" content="video.other">
+            <meta property="og:image" content="/covers/lake.jpg"></head></html>"""
+        self.assertEqual(
+            read_head(page, "https://videos.example/watch/7"),
+            {"title": "Lake walk", "image": "https://videos.example/covers/lake.jpg", "video": True},
+        )
+        plain = read_head("<title>Just an article</title>", "https://example.com/a")
+        self.assertEqual(plain, {"title": "Just an article", "image": None, "video": False})
 
 
 if __name__ == "__main__":

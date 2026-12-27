@@ -194,6 +194,7 @@ class Store:
                     "title": data.get("title", ""),
                     "done": bool(data.get("done")),
                     "type": data.get("type", "plan"),
+                    "name": data.get("name", ""),
                 }
             )
         return children

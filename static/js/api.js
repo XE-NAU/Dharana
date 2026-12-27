@@ -36,8 +36,20 @@ export const api = {
   createItem: (item) => call('POST', '/api/items', item),
   updateItem: (id, changes) => call('PATCH', `/api/items/${id}`, changes),
   fetchImage: (url) => call('POST', '/api/fetch-image', { url }),
-  openFile: (itemId) => call('POST', '/api/open', { item: itemId }),
+  preview: (url) => call('GET', `/api/preview?url=${encodeURIComponent(url)}`),
+  openFile: (itemId, program) => call('POST', '/api/open', { item: itemId, program }),
   openUrl: (url) => call('POST', '/api/open', { url }),
+  newFile: (kind, name) => call('POST', '/api/new-file', { kind, name }),
+  readText: (itemId) => call('GET', `/api/text/${itemId}`),
+  writeText: (itemId, text) => call('PUT', `/api/text/${itemId}`, { text }),
+  recognize: (strokes) => call('POST', '/api/recognize', { strokes }),
+  makePdf: (picture, name, scale) => {
+    const form = new FormData();
+    form.append('file', picture, 'page.jpg');
+    form.append('name', name);
+    form.append('scale', String(scale));
+    return call('POST', '/api/pdf', form);
+  },
   upload: (file) => {
     const form = new FormData();
     form.append('file', file, file.name || 'image.png');

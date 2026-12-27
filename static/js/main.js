@@ -3,6 +3,7 @@ import { api } from './api.js';
 import { centre, clearCanvas, listeners, showCanvas, state } from './canvas.js';
 import { setTool } from './input.js';
 import { asUrl } from './links.js';
+import { boardPicture } from './pdf.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
 const list = document.getElementById('roots');
@@ -14,9 +15,99 @@ const hint = document.getElementById('hint');
 const tip = document.getElementById('tip');
 const fileInput = document.getElementById('file-input');
 const world = document.getElementById('world');
+const viewport = document.getElementById('viewport');
+const savePdf = document.getElementById('save-pdf');
+const writer = document.getElementById('writer');
+const writerText = document.getElementById('writer-text');
+const writerState = document.getElementById('writer-state');
 
 let roots = [];
 let placed = 0;
+let trail = [];
+// The text file open in the writer: { id, dirty, timer }.
+let page = null;
+
+async function savePage() {
+  if (!page?.dirty) return;
+  const { id } = page;
+  clearTimeout(page.timer);
+  page.dirty = false;
+  try {
+    await api.writeText(id, writerText.value);
+    if (page?.id === id && !page.dirty) writerState.textContent = 'Saved';
+  } catch (error) {
+    if (page?.id === id) page.dirty = true;
+    toast(error.message);
+  }
+}
+
+async function closeWriter() {
+  const leaving = savePage();
+  page = null;
+  await leaving;
+}
+
+async function openWriter(id) {
+  if (page?.id === id) return;
+  await closeWriter();
+  page = { id, dirty: false, timer: null };
+  writerText.value = '';
+  writerText.disabled = true;
+  writerState.textContent = '';
+  try {
+    const { text } = await api.readText(id);
+    if (page?.id !== id) return;
+    writerText.value = text;
+    writerText.disabled = false;
+    writerText.focus();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+writerText.addEventListener('input', () => {
+  page.dirty = true;
+  writerState.textContent = 'Saving';
+  clearTimeout(page.timer);
+  page.timer = setTimeout(savePage, 300);
+});
+writerText.addEventListener('blur', savePage);
+document.getElementById('writer-notepad').addEventListener('click', async () => {
+  await savePage();
+  if (page) api.openFile(page.id, 'notepad').catch((error) => toast(error.message));
+});
+
+// Coming back from Notepad: show what was saved there, unless there are unsaved changes here.
+window.addEventListener('focus', async () => {
+  if (!page || page.dirty) return;
+  const { id } = page;
+  const fresh = await api.readText(id).catch(() => null);
+  if (!fresh || page?.id !== id || page.dirty) return;
+  const text = fresh.text.replace(/\r\n/g, '\n');
+  if (text !== writerText.value) writerText.value = text;
+});
+
+savePdf.addEventListener('click', async () => {
+  const name = trail[trail.length - 1].label;
+  try {
+    const picture = await boardPicture();
+    if (!picture) {
+      toast('There is nothing on this page to save yet.');
+      return;
+    }
+    const stored = await api.makePdf(picture.blob, name, picture.scale);
+    await api.createItem({
+      id: crypto.randomUUID(),
+      notebook_id: state.rootId,
+      parent_id: trail[trail.length - 2].node,
+      kind: 'node',
+      data: { title: stored.name, type: 'file', done: false, ...stored },
+    });
+    toast(`Saved as ${stored.name}, next to this page.`);
+  } catch (error) {
+    toast(error.message);
+  }
+});
 
 function route() {
   const [root = null, node = null] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -72,25 +163,37 @@ function renderRoots() {
 
 function showEmpty() {
   clearCanvas();
+  closeWriter();
   crumbs.replaceChildren();
-  for (const part of [actions, dock, tip]) part.hidden = true;
+  for (const part of [actions, dock, tip, writer]) part.hidden = true;
+  viewport.hidden = false;
   setTool('select');
   welcome.hidden = false;
   document.title = 'Dharana';
 }
 
-function showBoard(data) {
-  welcome.hidden = true;
-  for (const part of [actions, dock, tip]) part.hidden = false;
-  const drawing = data.board === 'board';
-  if (data.moved) setTool(drawing ? 'draw' : 'select');
-  else setTool(state.tool);
-  hint.textContent = drawing
-    ? 'Draw with the Draw tool, write with Text, or drop pictures here.'
-    : 'Double-click anywhere to add a node. Drop in pictures, files or links.';
+const HINTS = {
+  plan: 'Double-click anywhere to add a node. Drop in pictures, files or links.',
+  board: 'Double-click anywhere to write. Press Draw to draw. Drop in pictures.',
+  draw: 'Drag to draw. Use Shape for perfect lines and circles, or Write to turn handwriting into text.',
+};
 
-  const trail = [{ label: data.notebook.name, node: null }];
+function showBoard(data) {
+  const isText = data.board === 'text';
+  welcome.hidden = true;
+  viewport.hidden = isText;
+  writer.hidden = !isText;
+  for (const part of [actions, dock, tip]) part.hidden = isText;
+  savePdf.hidden = data.board !== 'board' && data.board !== 'draw';
+  if (data.moved) setTool(data.board === 'draw' ? 'draw' : 'select');
+  else setTool(state.tool);
+  hint.textContent = HINTS[data.board] || HINTS.plan;
+
+  trail = [{ label: data.notebook.name, node: null }];
   for (const part of data.path) trail.push({ label: part.title || 'Untitled', node: part.id });
+  if (isText) openWriter(trail[trail.length - 1].node);
+  else closeWriter();
+
   crumbs.replaceChildren();
   trail.forEach((part, index) => {
     if (index) crumbs.append(el('span', 'sep', '/'));

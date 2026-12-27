@@ -1,12 +1,20 @@
 import { act, addDropped, edit, itemMenu, newNode, newText, openItem, openStep, report, stepMenu } from './actions.js';
+import { api } from './api.js';
 import {
-  applyView, centre, create, drawEdges, edgeLine, edgeStart, markAt, redo, remove, save, select, showAll, state,
-  strokePath, svg, toWorld, undo, zoomAt,
+  applyView, centre, create, drawEdges, edgeLine, edgeStart, here, markAt, pathOf, redo, remove, save, select, showAll,
+  state, strokePath, svg, toWorld, undo, zoomAt,
 } from './canvas.js';
-import { el, showMenu } from './ui.js';
+import { tidy } from './shapes.js';
+import { el, showMenu, toast } from './ui.js';
 
 const PEN_COLORS = ['#1f2328', '#8a8f98', '#b3261e', '#2b6cb0', '#2f855a', '#b7791f'];
 const PEN_WIDTHS = [2, 4, 8];
+const PEN_MODES = [
+  ['pen', 'Pen', 'Draw freely'],
+  ['shape', 'Shape', 'A rough line, circle or box becomes a perfect one'],
+  ['write', 'Write', 'Handwriting turns into typed text when you pause'],
+];
+const READ_AFTER = 1100;
 const PEN_KEY = 'dharana.pen';
 const TOOL_KEYS = { v: 'select', n: 'node', t: 'text', d: 'draw', e: 'erase', c: 'connect' };
 const TIPS = {
@@ -25,22 +33,27 @@ const dock = document.getElementById('dock');
 const pens = document.getElementById('pens');
 const tip = document.getElementById('tip');
 
-const pen = { color: PEN_COLORS[0], width: PEN_WIDTHS[1], ...JSON.parse(localStorage.getItem(PEN_KEY) || '{}') };
+const pen = { color: PEN_COLORS[0], width: PEN_WIDTHS[1], mode: 'pen', ...JSON.parse(localStorage.getItem(PEN_KEY) || '{}') };
 let drag = null;
 let spaceDown = false;
 let pointer = null;
+// Handwriting drawn in Write mode, waiting for a pause before it is read.
+let writing = [];
+let readTimer = null;
 // True while the current mouse press is erasing, so its right-click does not also open a menu.
 let erased = false;
 
 const round = (value) => Math.round(value * 10) / 10;
+const active = () => Boolean(state.rootId) && state.board !== 'text';
+const freeform = () => state.board === 'board' || state.board === 'draw';
 
 export function setTool(name) {
+  if (writing.length) readWriting();
   state.tool = name;
   for (const tool of Object.values(TOOL_KEYS)) viewport.classList.toggle(`tool-${tool}`, tool === name);
   for (const button of dock.children) button.classList.toggle('on', button.dataset.tool === name);
   pens.hidden = name !== 'draw';
-  const writes = name === 'select' && state.board === 'board';
-  tip.textContent = writes ? TIPS.select.replace('add a node', 'write') : TIPS[name];
+  tip.textContent = name === 'select' && freeform() ? TIPS.select.replace('add a node', 'write') : TIPS[name];
 }
 
 function isControl(target) {
@@ -86,6 +99,7 @@ viewport.addEventListener('pointerdown', (event) => {
     return;
   } else if (tool === 'draw') {
     select(null);
+    clearTimeout(readTimer);
     drag = { type: 'draw', ...start, points: [round(point.x), round(point.y)], path: null };
   } else if (tool === 'erase') {
     drag = { type: 'erase' };
@@ -171,14 +185,67 @@ function finishConnect(done, event) {
   if (!exists) create({ kind: 'edge', x: 0, y: 0, data: { from: done.from, to } }).catch(report);
 }
 
-function finishDraw(done) {
-  if (!done.path) return;
-  const xs = done.points.filter((value, index) => index % 2 === 0);
-  const ys = done.points.filter((value, index) => index % 2 === 1);
+function saveStroke(stroke, where) {
+  const xs = stroke.points.filter((value, index) => index % 2 === 0);
+  const ys = stroke.points.filter((value, index) => index % 2 === 1);
   const x = Math.min(...xs);
   const y = Math.min(...ys);
-  const data = { points: done.points, color: pen.color, width: pen.width };
-  create({ kind: 'stroke', x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, data })
+  const data = { points: stroke.points, color: stroke.color, width: stroke.width };
+  if (stroke.straight) data.straight = true;
+  return create({ kind: 'stroke', x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, data }, where);
+}
+
+// Sends the waiting handwriting to be read. It becomes typed text, or stays a drawing if it cannot be read.
+async function readWriting() {
+  clearTimeout(readTimer);
+  const strokes = writing;
+  writing = [];
+  if (!strokes.length) return;
+  const where = strokes[0].where;
+  let text = '';
+  let problem = 'That could not be read, so it was kept as a drawing.';
+  try {
+    text = (await api.recognize(strokes.map((stroke) => stroke.points))).text.trim();
+  } catch (error) {
+    problem = `${error.message}. It was kept as a drawing.`;
+  }
+  try {
+    if (text) {
+      const all = strokes.flatMap((stroke) => stroke.points);
+      const left = Math.min(...all.filter((value, index) => index % 2 === 0));
+      const ys = all.filter((value, index) => index % 2 === 1);
+      const top = Math.min(...ys);
+      const lineHeight = (Math.max(...ys) - top) / text.split('\n').length;
+      const size = Math.min(48, Math.max(14, Math.round(lineHeight * 0.7)));
+      await create({ kind: 'text', x: Math.round(left - 9), y: Math.round(top - 5), data: { text, size } }, where);
+    } else {
+      for (const stroke of strokes) await saveStroke(stroke, where);
+      toast(problem);
+    }
+  } catch (error) {
+    toast(error.message);
+  }
+  for (const stroke of strokes) stroke.path.remove();
+}
+
+function finishDraw(done) {
+  if (!done.path) {
+    if (writing.length) readTimer = setTimeout(readWriting, READ_AFTER);
+    return;
+  }
+  const stroke = { points: done.points, color: pen.color, width: pen.width, path: done.path, where: here() };
+  if (pen.mode === 'write') {
+    writing.push(stroke);
+    readTimer = setTimeout(readWriting, READ_AFTER);
+    return;
+  }
+  const shape = pen.mode === 'shape' ? tidy(done.points) : null;
+  if (shape) {
+    stroke.points = shape.points;
+    stroke.straight = shape.straight;
+    done.path.setAttribute('d', pathOf(stroke));
+  }
+  saveStroke(stroke, stroke.where)
     .catch(report)
     .finally(() => done.path.remove());
 }
@@ -220,19 +287,20 @@ viewport.addEventListener('click', (event) => {
 });
 
 viewport.addEventListener('dblclick', (event) => {
-  if (!state.rootId || spaceDown || state.tool !== 'select' || isControl(event.target)) return;
+  if (!active() || spaceDown || state.tool !== 'select' || isControl(event.target)) return;
   const box = event.target.closest('.item');
   if (!box) {
-    if (state.board === 'board') newText(toWorld(event));
+    if (freeform()) newText(toWorld(event));
     else newNode(toWorld(event));
     return;
   }
   const item = state.items.get(box.dataset.id);
   const line = event.target.closest('.bullet');
   if (!item) return;
+  const steps = item.kind === 'node' && (item.data.type || 'plan') === 'plan';
   if (line) openStep(item.id, line.dataset.step);
-  else if (item.kind === 'text') edit(item.id);
-  else if (item.kind === 'node' || item.kind === 'image') openItem(item);
+  else if (steps || item.kind === 'text') edit(item.id);
+  else openItem(item);
 });
 
 document.addEventListener('contextmenu', (event) => {
@@ -251,7 +319,7 @@ window.addEventListener(
   'wheel',
   (event) => {
     if (event.ctrlKey || event.metaKey) event.preventDefault();
-    if (!state.rootId || !viewport.contains(event.target) || event.target.closest('#dock, #pens')) return;
+    if (!active() || !viewport.contains(event.target) || event.target.closest('#dock, #pens')) return;
     event.preventDefault();
     const unit = event.deltaMode === 1 ? 16 : 1;
     if (event.ctrlKey || event.metaKey) {
@@ -267,7 +335,7 @@ window.addEventListener(
 );
 
 window.addEventListener('keydown', (event) => {
-  if (!state.rootId || typing()) return;
+  if (!active() || typing()) return;
   const command = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   const onButton = Boolean(document.activeElement?.matches('button, a, input[type="checkbox"]'));
@@ -305,7 +373,7 @@ window.addEventListener('blur', () => {
 });
 
 document.addEventListener('paste', (event) => {
-  if (!state.rootId || typing()) return;
+  if (!active() || typing()) return;
   const at = pointer?.inside ? toWorld(pointer) : centre();
   if (addDropped(event.clipboardData, at)) event.preventDefault();
 });
@@ -313,51 +381,78 @@ document.addEventListener('paste', (event) => {
 window.addEventListener('dragover', (event) => event.preventDefault());
 window.addEventListener('drop', (event) => event.preventDefault());
 
+let dropCard = null;
+
+function markDrop(card) {
+  if (card === dropCard) return;
+  dropCard?.classList.remove('dropping');
+  dropCard = card;
+  dropCard?.classList.add('dropping');
+}
+
 viewport.addEventListener('dragover', (event) => {
   event.dataTransfer.dropEffect = 'copy';
+  const files = event.dataTransfer.types.includes('Files');
+  markDrop(files ? event.target.closest('.item.node.plan') : null);
+});
+viewport.addEventListener('dragleave', (event) => {
+  if (!viewport.contains(event.relatedTarget)) markDrop(null);
 });
 
+// Files dropped onto a steps node become its bullets. Everything else lands on the board.
 viewport.addEventListener('drop', (event) => {
-  if (state.rootId) addDropped(event.dataTransfer, toWorld(event));
+  markDrop(null);
+  if (!active()) return;
+  const card = event.target.closest('.item.node.plan');
+  const parentId = card && state.items.has(card.dataset.id) ? card.dataset.id : undefined;
+  addDropped(event.dataTransfer, toWorld(event), parentId);
 });
 
 function markPens() {
   for (const button of pens.querySelectorAll('button')) {
-    const on = button.dataset.color === pen.color || Number(button.dataset.width) === pen.width;
+    const on = [pen.color, String(pen.width), pen.mode].includes(button.dataset.pick);
     button.classList.toggle('on', on);
   }
 }
 
-function penButton(title, size, color, pick) {
+function penButton(title, pick, value) {
   const button = el('button');
   button.type = 'button';
   button.title = title;
-  const dot = el('span');
-  dot.style.width = `${size}px`;
-  dot.style.height = `${size}px`;
-  if (color) dot.style.background = color;
-  button.append(dot);
+  button.dataset.pick = value;
   button.addEventListener('click', () => {
-    pick();
+    if (writing.length) readWriting();
+    pen[pick] = pick === 'width' ? Number(value) : value;
     localStorage.setItem(PEN_KEY, JSON.stringify(pen));
     markPens();
   });
   return button;
 }
 
+function dot(size, color) {
+  const mark = el('span');
+  mark.style.width = `${size}px`;
+  mark.style.height = `${size}px`;
+  if (color) mark.style.background = color;
+  return mark;
+}
+
+for (const [mode, label, title] of PEN_MODES) {
+  const button = penButton(title, 'mode', mode);
+  button.className = 'mode';
+  button.textContent = label;
+  pens.append(button);
+}
+pens.append(el('span', 'gap'));
 for (const color of PEN_COLORS) {
-  const button = penButton('Pen colour', 14, color, () => {
-    pen.color = color;
-  });
-  button.dataset.color = color;
+  const button = penButton('Pen colour', 'color', color);
+  button.append(dot(14, color));
   pens.append(button);
 }
 pens.append(el('span', 'gap'));
 for (const width of PEN_WIDTHS) {
-  const button = penButton('Pen thickness', width + 3, null, () => {
-    pen.width = width;
-  });
-  button.dataset.width = width;
+  const button = penButton('Pen thickness', 'width', String(width));
+  button.append(dot(width + 3));
   pens.append(button);
 }
 markPens();
