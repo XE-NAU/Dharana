@@ -7,44 +7,105 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <aside id="sidebar">
-    <h1>Dharana</h1>
-    <div class="side-label">Nodes</div>
-    <ul id="roots"></ul>
-    <button id="new-root" type="button">New node</button>
-  </aside>
+  <header id="menubar">
+    <span class="brand">Dharana</span>
+    <button type="button" data-menu="file">File</button>
+    <button type="button" data-menu="edit">Edit</button>
+    <button type="button" data-menu="view">View</button>
+    <button type="button" data-menu="colors">Colors</button>
+  </header>
 
-  <main>
-    <header id="topbar">
+  <div id="shell">
+    <aside id="sidebar">
+      <div class="side-label">Node</div>
+      <div class="side-group">Main</div>
+      <ul id="roots"></ul>
+      <button id="new-root" type="button">New node</button>
+      <div class="side-group">Shared</div>
+      <p class="side-note">Shared nodes will be listed here. Sharing is not built yet.</p>
+    </aside>
+
+    <main>
       <nav id="crumbs"></nav>
-      <div id="actions" hidden>
-        <button id="save-pdf" type="button" title="Save this page as a PDF file" hidden>Save as PDF</button>
-        <button id="add-file" type="button">Add file</button>
-        <button id="add-link" type="button">Add link or video</button>
-        <span class="split"></span>
-        <button id="zoom-out" type="button" class="square" title="Zoom out">&minus;</button>
-        <button id="zoom" type="button" title="Back to 100%">100%</button>
-        <button id="zoom-in" type="button" class="square" title="Zoom in">+</button>
-        <button id="show-all" type="button" title="Bring everything on this board into view">Show all</button>
-        <input id="file-input" type="file" multiple hidden>
-        <input id="node-file" type="file" hidden>
-      </div>
-    </header>
 
-    <div id="viewport">
-      <div id="world">
-        <svg id="edge-layer">
-          <defs>
-            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M0 0 L10 5 L0 10 z"></path>
-            </marker>
-          </defs>
-          <g id="edges"></g>
-        </svg>
-        <svg id="stroke-layer"><g id="strokes"></g></svg>
+      <div id="viewport">
+        <div id="world">
+          <svg id="edge-layer">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0 L10 5 L0 10 z"></path>
+              </marker>
+            </defs>
+            <g id="edges"></g>
+          </svg>
+          <svg id="stroke-layer"><g id="strokes"></g></svg>
+        </div>
+        <h2 id="board-title"></h2>
+        <p id="hint" hidden></p>
+        <div id="welcome" hidden>
+          <p>Create a node to start.</p>
+          <button id="first-root" type="button" class="primary">New node</button>
+        </div>
+        <p id="tip" hidden></p>
+        <div id="zoomer" hidden>
+          <button id="zoom-out" type="button" class="square" title="Zoom out">&minus;</button>
+          <button id="zoom" type="button" title="Back to 100%">100%</button>
+          <button id="zoom-in" type="button" class="square" title="Zoom in">+</button>
+          <button id="show-all" type="button" title="Bring everything on this board into view">Show all</button>
+        </div>
       </div>
 
-      <div id="dock" hidden>
+      <section id="writer" class="page" hidden>
+        <div class="page-bar">
+          <select id="writer-font" title="Font"></select>
+          <select id="writer-size" title="Text size"></select>
+          <button id="writer-bold" type="button" class="square" title="Bold"><b>B</b></button>
+          <button id="writer-italic" type="button" class="square" title="Italic"><i>I</i></button>
+          <span class="split"></span>
+          <button id="writer-bullets" type="button" title="Bullet list. Tab moves a line in, Shift + Tab moves it out.">&bull; List</button>
+          <button id="writer-numbers" type="button" title="Numbered list. Tab starts a list inside a list.">1. List</button>
+          <span class="grow"></span>
+          <span id="writer-state" class="state"></span>
+          <button id="writer-notepad" type="button">Open in Notepad</button>
+        </div>
+        <textarea id="writer-text" spellcheck="false" placeholder="Write here"></textarea>
+      </section>
+
+      <section id="sheet" class="page" hidden>
+        <div class="page-bar">
+          <span id="sheet-cell">A1</span>
+          <input id="sheet-formula" autocomplete="off" spellcheck="false" placeholder="Type a value, or a formula such as =SUM(A1:A5)">
+          <span id="sheet-state" class="state"></span>
+          <button id="sheet-outside" type="button">Open in another program</button>
+        </div>
+        <div id="sheet-scroll" tabindex="0"><table id="sheet-grid"></table></div>
+        <div id="sheet-tabs"></div>
+      </section>
+
+      <section id="paint" class="page" hidden>
+        <div class="page-bar">
+          <label for="paint-size">Size</label>
+          <input id="paint-size" type="range" min="1" max="80" value="6">
+          <span id="paint-size-label">6</span>
+          <span class="split"></span>
+          <button id="paint-undo" type="button" title="Undo (Ctrl + Z)">Undo</button>
+          <button id="paint-redo" type="button" title="Redo (Ctrl + Y)">Redo</button>
+          <button id="paint-clear" type="button" title="Wipe the whole picture">Clear</button>
+          <span class="grow"></span>
+          <span id="paint-state" class="state"></span>
+          <button id="paint-outside" type="button">Open in another program</button>
+        </div>
+        <div id="paint-body">
+          <div id="paint-tools"></div>
+          <div id="paint-stage"><canvas id="paint-canvas"></canvas></div>
+          <div id="paint-colors" class="colors"></div>
+        </div>
+      </section>
+    </main>
+
+    <aside id="panel">
+      <div class="panel-label">Tools</div>
+      <div id="dock">
         <button type="button" data-tool="select" title="Select and move (V)">
           <svg viewBox="0 0 20 20"><path d="M5 3l10.5 6.2-4.6 1.2L9.2 15z"/></svg><span>Select</span>
         </button>
@@ -64,25 +125,14 @@
           <svg viewBox="0 0 20 20"><circle cx="5" cy="14" r="2"/><circle cx="15" cy="6" r="2"/><path d="M6.6 12.7l6.8-5.4"/></svg><span>Connect</span>
         </button>
       </div>
-
+      <div class="panel-label">Properties</div>
       <div id="pens" hidden></div>
-      <p id="hint" hidden></p>
-      <div id="welcome" hidden>
-        <p>Create a node to start.</p>
-        <button id="first-root" type="button" class="primary">New node</button>
-      </div>
-      <p id="tip" hidden></p>
-    </div>
+      <div id="props"></div>
+    </aside>
+  </div>
 
-    <section id="writer" hidden>
-      <div id="writer-bar">
-        <span id="writer-state"></span>
-        <button id="writer-notepad" type="button">Open in Notepad</button>
-      </div>
-      <textarea id="writer-text" spellcheck="false" placeholder="Write here"></textarea>
-    </section>
-  </main>
-
+  <input id="file-input" type="file" multiple hidden>
+  <input id="node-file" type="file" hidden>
   <div id="menu" hidden></div>
   <div id="toast" hidden></div>
 
@@ -97,6 +147,14 @@
         <button id="ask-ok" type="submit" class="primary">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="colors-dialog">
+    <div class="dialog-head">
+      <h2>Colours</h2>
+      <button id="colors-close" type="button">Close</button>
+    </div>
+    <div id="colors-host" class="colors"></div>
   </dialog>
 
   <script type="module" src="/static/js/main.js"></script>

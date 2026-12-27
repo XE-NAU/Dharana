@@ -1,13 +1,24 @@
 import { fileUrl } from './api.js';
+import { icon, iconFor } from './icons.js';
 import { asUrl, formatSize, formatTime, hostName, shortUrl, thumbUrl } from './links.js';
 import { el } from './ui.js';
 
 export const TYPES = [
   ['plan', 'Steps'],
   ['board', 'Whiteboard'],
-  ['draw', 'Drawing'],
   ['file', 'File'],
 ];
+
+const EDITORS = { '.txt': 'text', '.xlsx': 'sheet', '.png': 'paint' };
+
+// What opens for a node: a board of its type, or the editor for the kind of file it holds.
+export function pageKind(data) {
+  const type = data.type || 'plan';
+  if (type !== 'file' && type !== 'text') return type;
+  const name = (data.name || '').toLowerCase();
+  const ending = Object.keys(EDITORS).find((end) => name.endsWith(end));
+  return ending ? EDITORS[ending] : 'file';
+}
 
 function checkbox(checked, onChange) {
   const box = el('input');
@@ -30,23 +41,18 @@ function fileBadge(name) {
   return dot > 0 ? name.slice(dot + 1, dot + 6).toUpperCase() : 'FILE';
 }
 
-function stepBadge(step) {
-  if (step.type === 'board') return 'BOARD';
-  if (step.type === 'draw') return 'DRAW';
-  if (step.type === 'file' || step.type === 'text') return fileBadge(step.name || '');
-  return '';
-}
-
 function stepList(item, steps, on) {
   const list = el('ul', 'bullets');
   for (const step of steps) {
     const line = el('li', step.done ? 'bullet done' : 'bullet');
     line.dataset.step = step.id;
     line.title = step.type === 'plan' ? '' : 'Double-click to open';
-    line.append(checkbox(step.done, (done) => on.toggleStep(item.id, step.id, done)));
-    const badge = stepBadge(step);
-    if (badge) line.append(el('span', 'badge small', badge));
-    line.append(el('span', 'label', step.title));
+    line.append(
+      checkbox(step.done, (done) => on.toggleStep(item.id, step.id, done)),
+      el('span', 'label', step.title),
+    );
+    const kind = iconFor(step.type, step.name);
+    if (kind) line.append(icon(kind));
     list.append(line);
   }
   return list;
@@ -55,7 +61,7 @@ function stepList(item, steps, on) {
 function addRow(item, on) {
   const line = el('div', 'add-row');
   const add = el('input', 'add');
-  add.placeholder = 'Add a step';
+  add.placeholder = 'Add bullet';
   add.addEventListener('keydown', (event) => {
     const title = add.value.trim();
     if (event.key === 'Enter' && title) {
@@ -64,10 +70,14 @@ function addRow(item, on) {
     }
     if (event.key === 'Escape') add.blur();
   });
-  const more = el('button', 'more-steps', '+');
+  const more = el('button', 'more-steps', 'Kind \u25be');
   more.type = 'button';
-  more.title = 'Add a file, drawing or whiteboard';
-  more.addEventListener('click', () => on.moreSteps(item.id, more, add));
+  more.title = 'Choose what the bullet is: text, whiteboard, drawing, Excel sheet, PDF or a file';
+  const choose = (event) => {
+    if (event.buttons === 0) on.moreSteps(item.id, more, add);
+  };
+  more.addEventListener('click', choose);
+  more.addEventListener('mouseenter', choose);
   line.append(add, more);
   return line;
 }

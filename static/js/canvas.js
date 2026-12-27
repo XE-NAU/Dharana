@@ -5,7 +5,8 @@ import { el, toast } from './ui.js';
 const SVG = 'http://www.w3.org/2000/svg';
 const VIEWS_KEY = 'dharana.views';
 const CARD_KINDS = ['node', 'image', 'video', 'link', 'text'];
-const START_VIEW = { x: 96, y: 24, z: 1 };
+const START_VIEW = { x: 40, y: 56, z: 1 };
+const PAGES = ['text', 'sheet', 'paint'];
 
 const viewport = document.getElementById('viewport');
 const world = document.getElementById('world');
@@ -26,7 +27,12 @@ export const state = {
 };
 
 export const handlers = {};
-export const listeners = { changed: () => {} };
+export const listeners = { changed: () => {}, selection: () => {} };
+
+// True when the open node is a page with its own editor instead of a board.
+export function isPage(board = state.board) {
+  return PAGES.includes(board);
+}
 
 const undoStack = [];
 const redoStack = [];
@@ -108,11 +114,11 @@ export function showAll() {
   const top = Math.min(...boxes.map((box) => box.y));
   const width = Math.max(...boxes.map((box) => box.x + box.w)) - left;
   const height = Math.max(...boxes.map((box) => box.y + box.h)) - top;
-  const fit = Math.min((rect.width - 220) / Math.max(width, 1), (rect.height - 140) / Math.max(height, 1));
+  const fit = Math.min((rect.width - 120) / Math.max(width, 1), (rect.height - 170) / Math.max(height, 1));
   const z = Math.min(1, Math.max(0.1, fit));
   state.view = {
     x: (rect.width - width * z) / 2 - left * z,
-    y: (rect.height - height * z) / 2 - top * z,
+    y: (rect.height - height * z) / 2 - top * z + 20,
     z,
   };
   applyView();
@@ -258,6 +264,7 @@ function render() {
   applyView();
   drawEdges();
   listeners.changed();
+  listeners.selection();
 }
 
 export function refresh(id) {
@@ -266,12 +273,14 @@ export function refresh(id) {
   if (!item || !box) return;
   fillCard(box, item, state.steps[id] || [], handlers);
   box.classList.toggle('selected', state.selected === id);
+  if (state.selected === id) listeners.selection();
 }
 
 export function select(id) {
   state.selected = id;
   for (const [itemId, box] of state.elements) box.classList.toggle('selected', itemId === id);
   drawEdges();
+  listeners.selection();
 }
 
 export async function showCanvas(rootId, parentId) {
@@ -411,7 +420,7 @@ export function change(id, changes) {
 
 export async function remove(id) {
   if (!state.items.delete(id)) return;
-  if (state.selected === id) state.selected = null;
+  if (state.selected === id) select(null);
   const box = state.elements.get(id);
   if (box) {
     observer.unobserve(box);

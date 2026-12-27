@@ -1,11 +1,13 @@
 import io
 import sqlite3
+import struct
 import tempfile
 import threading
 import time
 import unittest
 import uuid
 import zipfile
+import zlib
 from contextlib import closing
 from pathlib import Path
 from xml.etree import ElementTree
@@ -217,6 +219,81 @@ class OpenTest(unittest.TestCase):
         other = {"id": new_id(), "notebook_id": self.notebook, "kind": "node", "data": {"title": "Sheet", **sheet}}
         self.client.post("/api/items", json=other)
         self.assertEqual(self.client.put(f"/api/text/{other['id']}", json={"text": "x"}).status_code, 400)
+
+
+class EditorsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.client = TestClient(create_app(folder.name, launch=lambda *args: None), base_url="http://127.0.0.1")
+        self.notebook = new_id()
+        self.client.post("/api/notebooks", json={"id": self.notebook, "name": "Work"})
+
+    def file_node(self, kind, name):
+        saved = self.client.post("/api/new-file", json={"kind": kind, "name": name}).json()
+        node = {"id": new_id(), "notebook_id": self.notebook, "kind": "node", "data": {"title": name, "type": "file", **saved}}
+        self.client.post("/api/items", json=node)
+        return node["id"], saved
+
+    def test_sheet_cells_keep_numbers_text_and_formulas(self):
+        node, saved = self.file_node("xlsx", "Budget")
+        self.assertEqual(self.client.get(f"/api/sheet/{node}").json()["rows"], [[""]])
+
+        cells = {"A1": "Item", "B1": "12", "B2": "3.5", "B3": "=SUM(B1:B2)", "C1": "1,200"}
+        self.assertEqual(self.client.put(f"/api/sheet/{node}", json={"sheet": "Sheet1", "cells": cells}).status_code, 200)
+        read = self.client.get(f"/api/sheet/{node}").json()
+        self.assertEqual(read["rows"], [["Item", 12, 1200], ["", 3.5, ""], ["", "=SUM(B1:B2)", ""]])
+        self.assertEqual(read["sheets"], ["Sheet1"])
+
+        self.client.put(f"/api/sheet/{node}", json={"sheet": "Sheet1", "cells": {"A1": ""}})
+        self.assertEqual(self.client.get(f"/api/sheet/{node}").json()["rows"][0][0], "")
+        for body in ({"sheet": "Nope", "cells": {"A1": "x"}}, {"sheet": "Sheet1", "cells": {"../A1": "x"}}):
+            self.assertEqual(self.client.put(f"/api/sheet/{node}", json=body).status_code, 400)
+
+    def test_first_edit_keeps_a_copy_of_the_original(self):
+        node, saved = self.file_node("xlsx", "Budget")
+        home = self.folder / "files" / saved["file"]
+        before = (home / "Budget.xlsx").read_bytes()
+        self.client.put(f"/api/sheet/{node}", json={"sheet": "Sheet1", "cells": {"A1": "changed"}})
+        self.client.put(f"/api/sheet/{node}", json={"sheet": "Sheet1", "cells": {"A1": "again"}})
+        self.assertEqual((home / "original" / "Budget.xlsx").read_bytes(), before)
+        self.assertEqual(self.client.get(f"/api/sheet/{node}").json()["rows"][0][0], "again")
+
+    def test_a_new_drawing_is_a_white_picture_and_only_pictures_replace_it(self):
+        node, saved = self.file_node("png", "Sketch")
+        raw = self.client.get(f"/files/{saved['file']}").content
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", raw[16:24]), (1280, 800))
+        pixels = zlib.decompress(raw[raw.index(b"IDAT") + 4:raw.index(b"IEND") - 8])
+        self.assertEqual(set(pixels[1:3841]), {255})
+
+        drawn = raw[:-12] + b"more" + raw[-12:]
+        self.assertEqual(self.client.put(f"/api/paint/{node}", files={"file": ("a.png", drawn)}).status_code, 200)
+        self.assertEqual(self.client.get(f"/files/{saved['file']}").content, drawn)
+        self.assertEqual(self.client.put(f"/api/paint/{node}", files={"file": ("a.png", b"<html>")}).status_code, 400)
+        sheet, _ = self.file_node("xlsx", "Budget")
+        self.assertEqual(self.client.put(f"/api/paint/{sheet}", files={"file": ("a.png", drawn)}).status_code, 400)
+
+    def test_a_file_node_opens_the_editor_for_its_kind_of_file(self):
+        kinds = {}
+        for kind, name in (("txt", "Notes"), ("xlsx", "Budget"), ("png", "Sketch"), ("pdf", "Form")):
+            node, _ = self.file_node(kind, name)
+            kinds[kind] = self.client.get(f"/api/notebooks/{self.notebook}/canvas", params={"parent": node}).json()["board"]
+        self.assertEqual(kinds, {"txt": "text", "xlsx": "sheet", "png": "paint", "pdf": "file"})
+
+    def test_saved_colours_and_named_palettes(self):
+        self.client.post("/api/colors", json={"id": new_id(), "hex": "#3B5BDB", "source": "extension"})
+        self.client.post("/api/colors", json={"id": new_id(), "hex": "#3b5bdb"})
+        palette = new_id()
+        self.client.put(f"/api/palettes/{palette}", json={"name": " Sunset ", "colors": ["#ff7a00", "#B3261E"]})
+        got = self.client.put(f"/api/palettes/{palette}", json={"name": "Sunset", "colors": ["#ff7a00"]}).json()
+        self.assertEqual([(c["hex"], c["source"]) for c in got["saved"]], [("#3b5bdb", "extension")])
+        self.assertEqual(got["palettes"], [{"id": palette, "name": "Sunset", "colors": ["#ff7a00"]}])
+
+        self.assertEqual(self.client.post("/api/colors", json={"id": new_id(), "hex": "red"}).status_code, 400)
+        self.client.delete(f"/api/colors/{got['saved'][0]['id']}")
+        self.assertEqual(self.client.delete(f"/api/palettes/{palette}").json(), {"saved": [], "palettes": []})
 
 
 def check_pdf(test, data):

@@ -33,7 +33,22 @@ create table if not exists items (
     updated_at real not null
 );
 create index if not exists items_canvas on items (notebook_id, parent_id);
+create table if not exists colors (
+    id text primary key,
+    hex text not null,
+    source text not null default '',
+    created_at real not null
+);
+create table if not exists palettes (
+    id text primary key,
+    name text not null,
+    colors text not null default '[]',
+    created_at real not null
+);
 """
+
+HEX = re.compile(r"#[0-9a-f]{6}")
+PAGES = {".txt": "text", ".xlsx": "sheet", ".png": "paint"}
 
 
 class NotFound(Exception):
@@ -54,6 +69,22 @@ def clean_name(name):
     if not name:
         raise Invalid("A name is needed")
     return name[:120]
+
+
+def clean_hex(value):
+    value = str(value).strip().lower()
+    if not HEX.fullmatch(value):
+        raise Invalid("A colour is written like #3b5bdb")
+    return value
+
+
+def page_kind(data):
+    """What opens for a node: a board of some type, or an editor chosen by the kind of file it holds."""
+    kind = data.get("type", "plan")
+    if kind not in ("file", "text"):
+        return kind
+    name = str(data.get("name", "")).lower()
+    return next((page for ending, page in PAGES.items() if name.endswith(ending)), "file")
 
 
 def as_item(row):
@@ -149,8 +180,18 @@ class Store:
                 or (item["data"].get("from") in shown and item["data"].get("to") in shown)
             ]
             children = self._children(db, [item["id"] for item in items if item["kind"] == "node"])
+            node = {}
+            if parent_id is not None:
+                node = json.loads(db.execute("select data from items where id = ?", (parent_id,)).fetchone()["data"])
         board = path[-1]["type"] if path else "plan"
-        return {"notebook": dict(notebook), "path": path, "board": board, "items": items, "children": children}
+        return {
+            "notebook": dict(notebook),
+            "path": path,
+            "board": board,
+            "node": node,
+            "items": items,
+            "children": children,
+        }
 
     def file_of(self, item_id):
         with self._db() as db:
@@ -171,7 +212,7 @@ class Store:
             if row is None:
                 raise NotFound("Node not found")
             data = json.loads(row["data"])
-            path.append({"id": row["id"], "title": data.get("title", ""), "type": data.get("type", "plan")})
+            path.append({"id": row["id"], "title": data.get("title", ""), "type": page_kind(data)})
             node_id = row["parent_id"]
         path.reverse()
         return path
@@ -193,11 +234,46 @@ class Store:
                     "id": row["id"],
                     "title": data.get("title", ""),
                     "done": bool(data.get("done")),
-                    "type": data.get("type", "plan"),
+                    "type": page_kind(data),
                     "name": data.get("name", ""),
                 }
             )
         return children
+
+    def colors(self):
+        with self._db() as db:
+            saved = db.execute("select id, hex, source from colors order by created_at").fetchall()
+            palettes = db.execute("select id, name, colors from palettes order by created_at").fetchall()
+        return {
+            "saved": [dict(row) for row in saved],
+            "palettes": [{"id": row["id"], "name": row["name"], "colors": json.loads(row["colors"])} for row in palettes],
+        }
+
+    def save_color(self, color_id, value, source=""):
+        check_id(color_id)
+        value = clean_hex(value)
+        with self._write() as db:
+            if db.execute("select 1 from colors where hex = ?", (value,)).fetchone() is None:
+                db.execute(
+                    "insert into colors values (?, ?, ?, ?)", (color_id, value, str(source)[:40], time.time())
+                )
+
+    def delete_color(self, color_id):
+        with self._write() as db:
+            db.execute("delete from colors where id = ?", (color_id,))
+
+    def save_palette(self, palette_id, name, colors):
+        check_id(palette_id)
+        name = clean_name(name)
+        colors = json.dumps([clean_hex(value) for value in colors][:64])
+        with self._write() as db:
+            done = db.execute("update palettes set name = ?, colors = ? where id = ?", (name, colors, palette_id))
+            if done.rowcount == 0:
+                db.execute("insert into palettes values (?, ?, ?, ?)", (palette_id, name, colors, time.time()))
+
+    def delete_palette(self, palette_id):
+        with self._write() as db:
+            db.execute("delete from palettes where id = ?", (palette_id,))
 
     def create_item(self, item):
         check_id(item["id"])

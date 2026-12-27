@@ -67,11 +67,17 @@ export function ask({ title, text = '', input = true, value = '', placeholder = 
   });
 }
 
+let leaving = null;
+
 export function hideMenu() {
   menu.hidden = true;
+  if (leaving) document.removeEventListener('pointermove', leaving);
+  leaving = null;
 }
 
-export function showMenu(x, y, entries) {
+// Shows a menu at (x, y). With an anchor, the menu closes by itself once the pointer leaves both of them.
+export function showMenu(x, y, entries, anchor) {
+  hideMenu();
   menu.replaceChildren();
   for (const entry of entries) {
     const button = el('button', entry.danger ? 'danger' : '', entry.label);
@@ -85,6 +91,16 @@ export function showMenu(x, y, entries) {
   menu.hidden = false;
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+  if (!anchor) return;
+  const over = (box, event) => {
+    const rect = box.getBoundingClientRect();
+    const across = event.clientX >= rect.left - 8 && event.clientX <= rect.right + 8;
+    return across && event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8;
+  };
+  leaving = (event) => {
+    if (!over(anchor, event) && !over(menu, event)) hideMenu();
+  };
+  document.addEventListener('pointermove', leaving);
 }
 
 window.addEventListener(

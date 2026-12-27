@@ -1,6 +1,6 @@
 import { api, fileUrl } from './api.js';
 import { change, create, handlers, here, listeners, record, refresh, remove, select, state } from './canvas.js';
-import { TYPES } from './cards.js';
+import { TYPES, pageKind } from './cards.js';
 import { asUrl, formatTime, isVideo, parseTime, parseVideo, shortUrl, videoTitle, videoUrl } from './links.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
@@ -251,9 +251,9 @@ export function edit(id) {
 }
 
 export function openItem(item, program) {
-  const type = item.kind === 'node' ? item.data.type || 'plan' : item.kind;
   if (item.kind === 'text') return;
-  if (type === 'file' || type === 'image' || program) api.openFile(item.id, program).catch(report);
+  const page = item.kind === 'node' ? pageKind(item.data) : item.kind;
+  if (page === 'file' || page === 'image' || program) api.openFile(item.id, program).catch(report);
   else if (item.kind === 'node') openNode(item.id);
   else if (item.kind === 'video' && item.data.video) api.openUrl(videoUrl(item.data)).catch(report);
   else api.openUrl(item.data.url).catch(report);
@@ -337,7 +337,7 @@ async function addBullet(parentId, data) {
     () => api.updateItem(item.id, { deleted: true }),
     () => api.updateItem(item.id, { deleted: false }),
   );
-  const step = { id: item.id, title: data.title, done: false, type: data.type, name: data.name || '' };
+  const step = { id: item.id, title: data.title, done: false, type: pageKind(data), name: data.name || '' };
   state.steps[parentId] = [...(state.steps[parentId] || []), step];
   const typed = state.elements.get(parentId)?.querySelector('.add')?.value || '';
   refresh(parentId);
@@ -348,14 +348,13 @@ async function addBullet(parentId, data) {
   }
 }
 
-const fileType = (name) => (name.toLowerCase().endsWith('.txt') ? 'text' : 'file');
-
+// The kinds a bullet can be, in the order of the menu: what to make, its menu label, and what to call it.
 const NEW_BULLETS = [
-  ['board', 'Whiteboard (write and draw)', 'whiteboard'],
-  ['draw', 'Drawing', 'drawing'],
-  ['txt', 'Text file', 'text file'],
+  ['txt', 'Text', 'text'],
+  ['board', 'Whiteboard', 'whiteboard'],
+  ['png', 'Drawing', 'drawing'],
   ['xlsx', 'Excel sheet', 'Excel sheet'],
-  ['pdf', 'Blank PDF', 'PDF'],
+  ['pdf', 'PDF', 'PDF'],
   ['pick', 'File from this computer', ''],
 ];
 
@@ -365,18 +364,18 @@ async function makeBullet(parentId, kind, noun, typed) {
       const file = await chooseFile();
       if (!file) return;
       const stored = await api.upload(file);
-      await addBullet(parentId, { title: typed || stored.name, type: fileType(stored.name), ...stored });
+      await addBullet(parentId, { title: typed || stored.name, type: 'file', ...stored });
       return;
     }
     const needsName = (value) => (value ? '' : 'Give it a name.');
     const title = typed || (await ask({ title: `New ${noun}`, placeholder: 'Name', ok: 'Create', check: needsName }));
     if (!title) return;
-    if (kind === 'board' || kind === 'draw') {
+    if (kind === 'board') {
       await addBullet(parentId, { title, type: kind });
       return;
     }
     const stored = await api.newFile(kind, title);
-    await addBullet(parentId, { title, type: fileType(stored.name), ...stored });
+    await addBullet(parentId, { title, type: 'file', ...stored });
   } catch (error) {
     toast(error.message);
   }
@@ -392,7 +391,7 @@ function moreSteps(parentId, button, input) {
       makeBullet(parentId, kind, noun, typed);
     },
   }));
-  showMenu(rect.left, rect.bottom + 4, entries);
+  showMenu(rect.left, rect.bottom + 2, entries, button);
 }
 
 async function renameStep(parentId, step) {
@@ -404,7 +403,8 @@ export function openStep(parentId, stepId, program) {
   const step = findStep(parentId, stepId);
   if (!step) return;
   if (step.type === 'plan') renameStep(parentId, step);
-  else openItem({ kind: 'node', id: step.id, data: { type: step.type } }, program);
+  else if (step.type === 'file' || program) api.openFile(step.id, program).catch(report);
+  else openNode(step.id);
 }
 
 async function removeStep(parentId, stepId) {
@@ -425,8 +425,10 @@ export function stepMenu(parentId, stepId) {
   const step = findStep(parentId, stepId);
   if (!step) return [];
   const entries = [];
+  const inApp = ['text', 'sheet', 'paint'].includes(step.type);
   if (step.type === 'plan') entries.push({ label: 'Open as a board', run: () => openNode(stepId) });
   else entries.push({ label: step.type === 'file' ? 'Open file' : 'Open', run: () => openStep(parentId, stepId) });
+  if (inApp) entries.push({ label: 'Open in another program', run: () => openStep(parentId, stepId, 'default') });
   if (step.type === 'text') entries.push({ label: 'Open in Notepad', run: () => openStep(parentId, stepId, 'notepad') });
   entries.push({ label: 'Rename', run: () => renameStep(parentId, step) });
   entries.push({ label: 'Delete', run: () => removeStep(parentId, stepId), danger: true });
@@ -438,12 +440,15 @@ export function itemMenu(item) {
   const add = (label, run, danger = false) => entries.push({ label, run, danger });
   const done = Boolean(item.data.done);
   const type = item.kind === 'node' ? item.data.type || 'plan' : null;
+  const page = type ? pageKind(item.data) : null;
   const holdsFile = type === 'file' || type === 'text';
+  const inApp = ['text', 'sheet', 'paint'].includes(page);
 
   if (type === 'plan') add('Open as a board', () => openNode(item.id));
-  if (type === 'board' || type === 'draw' || (type === 'text' && item.data.file)) add('Open', () => openItem(item));
-  if (type === 'file' && item.data.file) add('Open file', () => openItem(item));
-  if (type === 'text' && item.data.file) add('Open in Notepad', () => openItem(item, 'notepad'));
+  if (type === 'board' || type === 'draw' || (inApp && item.data.file)) add('Open', () => openItem(item));
+  if (page === 'file' && item.data.file) add('Open file', () => openItem(item));
+  if (inApp && item.data.file) add('Open in another program', () => openItem(item, 'default'));
+  if (page === 'text' && item.data.file) add('Open in Notepad', () => openItem(item, 'notepad'));
   if (holdsFile) add(item.data.file ? 'Choose another file' : 'Choose a file', () => pickFile(item.id));
   if (type) {
     add('Edit title, content and type', () => edit(item.id));
@@ -477,7 +482,7 @@ function imageSize(address) {
 async function addStored(stored, at, tryImage, top, where) {
   const size = tryImage ? await imageSize(fileUrl(stored)) : null;
   if (!size) {
-    const data = { title: stored.name, type: fileType(stored.name), done: false, ...stored };
+    const data = { title: stored.name, type: 'file', done: false, ...stored };
     return create({ kind: 'node', x: Math.round(at.x - 132), y: Math.round(top ?? at.y - 40), data }, where);
   }
   const w = Math.min(size.w, 420);
@@ -494,7 +499,7 @@ export async function addFiles(files, at, parentId) {
     try {
       const stored = await api.upload(file);
       if (parentId) {
-        await addBullet(parentId, { title: stored.name, type: fileType(stored.name), ...stored });
+        await addBullet(parentId, { title: stored.name, type: 'file', ...stored });
         continue;
       }
       const item = await addStored(stored, at, file.type.startsWith('image/') || IMAGE_NAME.test(file.name), top, where);

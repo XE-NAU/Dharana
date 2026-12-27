@@ -43,6 +43,18 @@ export const api = {
   readText: (itemId) => call('GET', `/api/text/${itemId}`),
   writeText: (itemId, text) => call('PUT', `/api/text/${itemId}`, { text }),
   recognize: (strokes) => call('POST', '/api/recognize', { strokes }),
+  readSheet: (itemId, sheet) => call('GET', `/api/sheet/${itemId}${sheet ? `?sheet=${encodeURIComponent(sheet)}` : ''}`),
+  writeSheet: (itemId, sheet, cells) => call('PUT', `/api/sheet/${itemId}`, { sheet, cells }),
+  savePaint: (itemId, picture) => {
+    const form = new FormData();
+    form.append('file', picture, 'drawing.png');
+    return call('PUT', `/api/paint/${itemId}`, form);
+  },
+  colors: () => call('GET', '/api/colors'),
+  saveColor: (hex) => call('POST', '/api/colors', { id: crypto.randomUUID(), hex }),
+  deleteColor: (id) => call('DELETE', `/api/colors/${id}`),
+  savePalette: (id, name, colors) => call('PUT', `/api/palettes/${id}`, { name, colors }),
+  deletePalette: (id) => call('DELETE', `/api/palettes/${id}`),
   makePdf: (picture, name, scale) => {
     const form = new FormData();
     form.append('file', picture, 'page.jpg');

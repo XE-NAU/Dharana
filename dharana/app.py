@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .files import MAX_IMAGE, Files, launch, picture_pdf, safe_name
 from .ink import read_handwriting
 from .preview import preview
+from .sheets import read_sheet, write_cells
 from .store import Invalid, NotFound, Store
 
 KEEP_DELETED = 30 * 24 * 60 * 60
@@ -75,6 +76,22 @@ class TextIn(BaseModel):
 
 class StrokesIn(BaseModel):
     strokes: list[list[float]]
+
+
+class CellsIn(BaseModel):
+    sheet: str
+    cells: dict[str, str]
+
+
+class ColorIn(BaseModel):
+    id: str
+    hex: str
+    source: str = ""
+
+
+class PaletteIn(BaseModel):
+    name: str
+    colors: list[str]
 
 
 def create_app(data_dir, launch=launch):
@@ -182,6 +199,51 @@ def create_app(data_dir, launch=launch):
         size = files.write_text(store.file_of(item_id), body.text)
         store.update_item(item_id, {"data": {"size": size}})
         return {"size": size}
+
+    @app.get("/api/sheet/{item_id}")
+    def get_sheet(item_id: str, sheet: str | None = None):
+        return read_sheet(files.path_of(store.file_of(item_id)), sheet)
+
+    @app.put("/api/sheet/{item_id}")
+    def put_sheet(item_id: str, body: CellsIn):
+        path = files.editable(store.file_of(item_id), ".xlsx")
+        write_cells(path, body.sheet, body.cells)
+        store.update_item(item_id, {"data": {"size": path.stat().st_size}})
+        return {"ok": True}
+
+    @app.put("/api/paint/{item_id}")
+    def put_paint(item_id: str, file: UploadFile):
+        picture = file.file.read(MAX_IMAGE + 1)
+        if len(picture) > MAX_IMAGE or not picture.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise Invalid("That picture could not be saved")
+        path = files.editable(store.file_of(item_id), ".png")
+        path.write_bytes(picture)
+        store.update_item(item_id, {"data": {"size": len(picture)}})
+        return {"ok": True}
+
+    @app.get("/api/colors")
+    def get_colors():
+        return store.colors()
+
+    @app.post("/api/colors")
+    def save_color(body: ColorIn):
+        store.save_color(body.id, body.hex, body.source)
+        return store.colors()
+
+    @app.delete("/api/colors/{color_id}")
+    def delete_color(color_id: str):
+        store.delete_color(color_id)
+        return store.colors()
+
+    @app.put("/api/palettes/{palette_id}")
+    def save_palette(palette_id: str, body: PaletteIn):
+        store.save_palette(palette_id, body.name, body.colors)
+        return store.colors()
+
+    @app.delete("/api/palettes/{palette_id}")
+    def delete_palette(palette_id: str):
+        store.delete_palette(palette_id)
+        return store.colors()
 
     @app.post("/api/recognize")
     def recognize(body: StrokesIn):

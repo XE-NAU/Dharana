@@ -1,8 +1,8 @@
 import { act, addDropped, edit, itemMenu, newNode, newText, openItem, openStep, report, stepMenu } from './actions.js';
 import { api } from './api.js';
 import {
-  applyView, centre, create, drawEdges, edgeLine, edgeStart, here, markAt, pathOf, redo, remove, save, select, showAll,
-  state, strokePath, svg, toWorld, undo, zoomAt,
+  applyView, centre, create, drawEdges, edgeLine, edgeStart, here, isPage, listeners, markAt, pathOf, redo, remove, save,
+  select, showAll, state, strokePath, svg, toWorld, undo, zoomAt,
 } from './canvas.js';
 import { tidy } from './shapes.js';
 import { el, showMenu, toast } from './ui.js';
@@ -44,7 +44,7 @@ let readTimer = null;
 let erased = false;
 
 const round = (value) => Math.round(value * 10) / 10;
-const active = () => Boolean(state.rootId) && state.board !== 'text';
+const active = () => Boolean(state.rootId) && !isPage();
 const freeform = () => state.board === 'board' || state.board === 'draw';
 
 export function setTool(name) {
@@ -53,6 +53,7 @@ export function setTool(name) {
   for (const tool of Object.values(TOOL_KEYS)) viewport.classList.toggle(`tool-${tool}`, tool === name);
   for (const button of dock.children) button.classList.toggle('on', button.dataset.tool === name);
   pens.hidden = name !== 'draw';
+  listeners.selection();
   tip.textContent = name === 'select' && freeform() ? TIPS.select.replace('add a node', 'write') : TIPS[name];
 }
 
@@ -304,7 +305,7 @@ viewport.addEventListener('dblclick', (event) => {
 });
 
 document.addEventListener('contextmenu', (event) => {
-  if (event.target.isContentEditable || event.target.closest('input')) return;
+  if (event.target.isContentEditable || event.target.closest('input, textarea')) return;
   event.preventDefault();
   if (!viewport.contains(event.target) || erased) return;
   const box = event.target.closest('.item');
@@ -407,6 +408,12 @@ viewport.addEventListener('drop', (event) => {
   const parentId = card && state.items.has(card.dataset.id) ? card.dataset.id : undefined;
   addDropped(event.dataTransfer, toWorld(event), parentId);
 });
+
+export function setPenColor(color) {
+  pen.color = color;
+  localStorage.setItem(PEN_KEY, JSON.stringify(pen));
+  markPens();
+}
 
 function markPens() {
   for (const button of pens.querySelectorAll('button')) {

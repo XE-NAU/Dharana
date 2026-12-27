@@ -1,113 +1,45 @@
 import { addFiles, addLink, setOpenNode } from './actions.js';
 import { api } from './api.js';
-import { centre, clearCanvas, listeners, showCanvas, state } from './canvas.js';
-import { setTool } from './input.js';
+import { centre, clearCanvas, listeners, redo, remove, showAll, showCanvas, state, undo, zoomAt } from './canvas.js';
+import { createColors, loadColors } from './colors.js';
+import { setPenColor, setTool } from './input.js';
 import { asUrl } from './links.js';
+import * as paint from './paint.js';
 import { boardPicture } from './pdf.js';
+import './props.js';
+import * as sheet from './sheet.js';
+import * as text from './text.js';
 import { ask, el, showMenu, toast } from './ui.js';
 
 const list = document.getElementById('roots');
 const crumbs = document.getElementById('crumbs');
-const actions = document.getElementById('actions');
-const dock = document.getElementById('dock');
+const title = document.getElementById('board-title');
+const panel = document.getElementById('panel');
+const viewport = document.getElementById('viewport');
+const world = document.getElementById('world');
 const welcome = document.getElementById('welcome');
 const hint = document.getElementById('hint');
 const tip = document.getElementById('tip');
+const zoomer = document.getElementById('zoomer');
 const fileInput = document.getElementById('file-input');
-const world = document.getElementById('world');
-const viewport = document.getElementById('viewport');
-const savePdf = document.getElementById('save-pdf');
-const writer = document.getElementById('writer');
-const writerText = document.getElementById('writer-text');
-const writerState = document.getElementById('writer-state');
+const colorsDialog = document.getElementById('colors-dialog');
+
+// Pages that open in place of the board, by the kind of file the node holds.
+const PAGES = {
+  text: { section: document.getElementById('writer'), editor: text },
+  sheet: { section: document.getElementById('sheet'), editor: sheet },
+  paint: { section: document.getElementById('paint'), editor: paint },
+};
+const HINTS = {
+  plan: 'Double-click anywhere to add a node. Drop in pictures, files or links.',
+  board: 'Double-click anywhere to write. Press Draw to draw. Drop in pictures.',
+  draw: 'Drag to draw. Use Shape for perfect lines and circles, or Write to turn handwriting into text.',
+};
 
 let roots = [];
 let placed = 0;
 let trail = [];
-// The text file open in the writer: { id, dirty, timer }.
-let page = null;
-
-async function savePage() {
-  if (!page?.dirty) return;
-  const { id } = page;
-  clearTimeout(page.timer);
-  page.dirty = false;
-  try {
-    await api.writeText(id, writerText.value);
-    if (page?.id === id && !page.dirty) writerState.textContent = 'Saved';
-  } catch (error) {
-    if (page?.id === id) page.dirty = true;
-    toast(error.message);
-  }
-}
-
-async function closeWriter() {
-  const leaving = savePage();
-  page = null;
-  await leaving;
-}
-
-async function openWriter(id) {
-  if (page?.id === id) return;
-  await closeWriter();
-  page = { id, dirty: false, timer: null };
-  writerText.value = '';
-  writerText.disabled = true;
-  writerState.textContent = '';
-  try {
-    const { text } = await api.readText(id);
-    if (page?.id !== id) return;
-    writerText.value = text;
-    writerText.disabled = false;
-    writerText.focus();
-  } catch (error) {
-    toast(error.message);
-  }
-}
-
-writerText.addEventListener('input', () => {
-  page.dirty = true;
-  writerState.textContent = 'Saving';
-  clearTimeout(page.timer);
-  page.timer = setTimeout(savePage, 300);
-});
-writerText.addEventListener('blur', savePage);
-document.getElementById('writer-notepad').addEventListener('click', async () => {
-  await savePage();
-  if (page) api.openFile(page.id, 'notepad').catch((error) => toast(error.message));
-});
-
-// Coming back from Notepad: show what was saved there, unless there are unsaved changes here.
-window.addEventListener('focus', async () => {
-  if (!page || page.dirty) return;
-  const { id } = page;
-  const fresh = await api.readText(id).catch(() => null);
-  if (!fresh || page?.id !== id || page.dirty) return;
-  const text = fresh.text.replace(/\r\n/g, '\n');
-  if (text !== writerText.value) writerText.value = text;
-});
-
-savePdf.addEventListener('click', async () => {
-  const name = trail[trail.length - 1].label;
-  try {
-    const picture = await boardPicture();
-    if (!picture) {
-      toast('There is nothing on this page to save yet.');
-      return;
-    }
-    const stored = await api.makePdf(picture.blob, name, picture.scale);
-    await api.createItem({
-      id: crypto.randomUUID(),
-      notebook_id: state.rootId,
-      parent_id: trail[trail.length - 2].node,
-      kind: 'node',
-      data: { title: stored.name, type: 'file', done: false, ...stored },
-    });
-    toast(`Saved as ${stored.name}, next to this page.`);
-  } catch (error) {
-    toast(error.message);
-  }
-});
+let board = null;
 
 function route() {
   const [root = null, node = null] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -161,38 +93,42 @@ function renderRoots() {
   }
 }
 
+function showPage(kind, id, node) {
+  for (const [name, page] of Object.entries(PAGES)) {
+    page.section.hidden = name !== kind;
+    if (name !== kind) page.editor.close();
+  }
+  if (PAGES[kind]) PAGES[kind].editor.open(id, node);
+  viewport.hidden = Boolean(PAGES[kind]);
+  panel.hidden = Boolean(PAGES[kind]);
+}
+
 function showEmpty() {
   clearCanvas();
-  closeWriter();
+  board = null;
+  trail = [];
+  showPage(null);
   crumbs.replaceChildren();
-  for (const part of [actions, dock, tip, writer]) part.hidden = true;
-  viewport.hidden = false;
+  title.textContent = '';
+  for (const part of [tip, zoomer]) part.hidden = true;
   setTool('select');
   welcome.hidden = false;
   document.title = 'Dharana';
 }
 
-const HINTS = {
-  plan: 'Double-click anywhere to add a node. Drop in pictures, files or links.',
-  board: 'Double-click anywhere to write. Press Draw to draw. Drop in pictures.',
-  draw: 'Drag to draw. Use Shape for perfect lines and circles, or Write to turn handwriting into text.',
-};
-
 function showBoard(data) {
-  const isText = data.board === 'text';
+  board = data.board;
+  trail = [{ label: data.notebook.name, node: null }];
+  for (const part of data.path) trail.push({ label: part.title || 'Untitled', node: part.id });
+  const here = trail[trail.length - 1];
+
   welcome.hidden = true;
-  viewport.hidden = isText;
-  writer.hidden = !isText;
-  for (const part of [actions, dock, tip]) part.hidden = isText;
-  savePdf.hidden = data.board !== 'board' && data.board !== 'draw';
+  for (const part of [tip, zoomer]) part.hidden = false;
+  showPage(data.board, here.node, data.node);
   if (data.moved) setTool(data.board === 'draw' ? 'draw' : 'select');
   else setTool(state.tool);
   hint.textContent = HINTS[data.board] || HINTS.plan;
-
-  trail = [{ label: data.notebook.name, node: null }];
-  for (const part of data.path) trail.push({ label: part.title || 'Untitled', node: part.id });
-  if (isText) openWriter(trail[trail.length - 1].node);
-  else closeWriter();
+  title.textContent = here.label;
 
   crumbs.replaceChildren();
   trail.forEach((part, index) => {
@@ -206,7 +142,7 @@ function showBoard(data) {
     link.draggable = false;
     crumbs.append(link);
   });
-  document.title = `${trail[trail.length - 1].label} - Dharana`;
+  document.title = `${here.label} - Dharana`;
 }
 
 async function load() {
@@ -276,21 +212,80 @@ async function deleteRoot(entry) {
   }
 }
 
-document.getElementById('new-root').addEventListener('click', newRoot);
-document.getElementById('first-root').addEventListener('click', newRoot);
-
-document.getElementById('add-link').addEventListener('click', async () => {
+async function newLink() {
   const answer = await ask({
     title: 'Add a link or video',
-    text: 'Paste a web address. A YouTube link becomes a video card.',
+    text: 'Paste a web address. A video link becomes a video card.',
     placeholder: 'https://',
     ok: 'Add',
     check: (value) => (asUrl(value) ? '' : 'That does not look like a web address.'),
   });
   if (answer) addLink(asUrl(answer), spot());
-});
+}
 
-document.getElementById('add-file').addEventListener('click', () => fileInput.click());
+async function savePdf() {
+  try {
+    const picture = await boardPicture();
+    if (!picture) {
+      toast('There is nothing on this page to save yet.');
+      return;
+    }
+    const stored = await api.makePdf(picture.blob, trail[trail.length - 1].label, picture.scale);
+    await api.createItem({
+      id: crypto.randomUUID(),
+      notebook_id: state.rootId,
+      parent_id: trail[trail.length - 2].node,
+      kind: 'node',
+      data: { title: stored.name, type: 'file', done: false, ...stored },
+    });
+    toast(`Saved as ${stored.name}, next to this page.`);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+// What each menu offers depends on what is open: nothing, a board, or a page with its own editor.
+function menuEntries(name) {
+  const onBoard = Boolean(board) && !PAGES[board];
+  const entries = [];
+  const add = (label, run) => entries.push({ label, run });
+  if (name === 'file') {
+    add('New node', newRoot);
+    if (onBoard) add('Add file', () => fileInput.click());
+    if (onBoard) add('Add link or video', newLink);
+    if (board === 'board' || board === 'draw') add('Save page as PDF', savePdf);
+  } else if (name === 'edit' && onBoard) {
+    add('Undo', undo);
+    add('Redo', redo);
+    if (state.items.has(state.selected)) add('Delete what is selected', () => remove(state.selected));
+  } else if (name === 'view' && onBoard) {
+    add('Zoom in', () => zoomAt(state.view.z * 1.25));
+    add('Zoom out', () => zoomAt(state.view.z / 1.25));
+    add('Actual size', () => zoomAt(1));
+    add('Show all', showAll);
+  }
+  if (!entries.length) add('Nothing here for this page', () => {});
+  return entries;
+}
+
+createColors(document.getElementById('colors-host'), setPenColor);
+document.getElementById('colors-close').addEventListener('click', () => colorsDialog.close());
+
+// The colours panel floats over the board and stays open, so colours can be picked while working.
+for (const button of document.querySelectorAll('#menubar button')) {
+  button.addEventListener('click', () => {
+    if (button.dataset.menu === 'colors') {
+      if (colorsDialog.open) colorsDialog.close();
+      else colorsDialog.show();
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    showMenu(rect.left, rect.bottom + 2, menuEntries(button.dataset.menu));
+  });
+}
+
+document.getElementById('new-root').addEventListener('click', newRoot);
+document.getElementById('first-root').addEventListener('click', newRoot);
 fileInput.addEventListener('change', () => {
   const files = [...fileInput.files];
   fileInput.value = '';
@@ -299,6 +294,7 @@ fileInput.addEventListener('change', () => {
 
 setOpenNode((id) => go(state.rootId, id));
 window.addEventListener('hashchange', load);
+loadColors();
 
 api
   .roots()

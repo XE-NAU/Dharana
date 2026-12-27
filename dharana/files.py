@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import urllib.error
@@ -12,6 +13,7 @@ import urllib.request
 import uuid
 import webbrowser
 import zipfile
+import zlib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -214,7 +216,18 @@ def picture_pdf(jpeg, scale):
     ])
 
 
-BLANK = {"xlsx": blank_xlsx, "pdf": blank_pdf, "txt": bytes}
+def blank_png(width=1280, height=800):
+    """A plain white picture, written by hand so no picture library is needed."""
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    row = b"\x00" + b"\xff" * (width * 3)
+    head = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(row * height, 9)) + chunk(b"IEND", b"")
+
+
+BLANK = {"xlsx": blank_xlsx, "pdf": blank_pdf, "txt": bytes, "png": blank_png}
 
 
 class Files:
@@ -246,6 +259,17 @@ class Files:
         if not name.lower().endswith(f".{kind}"):
             name = f"{name}.{kind}"
         return self.save(io.BytesIO(BLANK[kind]()), name)
+
+    def editable(self, stored, ending):
+        """The path of a stored file about to be changed here. The first time, a copy of the original is kept."""
+        path = self.path_of(stored)
+        if path.suffix.lower() != ending:
+            raise Invalid("That file cannot be edited here")
+        backup = path.parent / "original"
+        if not backup.exists():
+            backup.mkdir()
+            shutil.copy2(path, backup / path.name)
+        return path
 
     def read_text(self, stored):
         path = self.path_of(stored)
